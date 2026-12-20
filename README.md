@@ -122,11 +122,11 @@ A browser-based, read-only research assistant that answers intraday power questi
 
 **Context management.** Each request sends the system prompt, the saved preferences, the last 10 messages (`MAX_HISTORY_MESSAGES`), the top 4 chunks (`TOP_K`), and short summaries of tool results. Full PDF pages, raw ENTSO-E XML and long web pages stay out of the context. Each tool returns a compact, length-capped Markdown summary. History is trimmed, so the context can't grow without bound. All of these numbers live in `remit_agent/config.py`, so Task 6 can change them in one place.
 
-**Memory.**
-- *Short-term:* the conversation in one browser session, held by LangGraph's in-memory checkpointer and keyed by `thread_id`.
-- *Long-term:* an in-memory store keyed by user and preference type. The agent writes to it during a request, only when the user states a durable preference. The fixed step reads it at the start of every request.
+**Memory.** The server is stateless. Vercel runs the app as serverless functions, and each instance has its own memory that can be discarded at any time, so memory cannot live on the server.
+- *Short-term:* the browser keeps the conversation and sends the last 10 messages with each request.
+- *Long-term:* the browser keeps the user's saved preferences (for example, "my desk focuses on CH–IT") in local storage and sends them with each request. The agent can propose a new preference through `remember_preference`, and the browser stores it. A fixed step includes the saved preferences in every request.
 
-Both reset when the server restarts, which free hosting does regularly. That is a known limitation. The planned fix is SQLite, which I'll add after the deadline if time allows.
+This means memory lasts per browser, not per user account. Clearing browser storage resets it. A server-side store (Vercel KV or Postgres) would fix this, and I'll add it after the deadline if time allows.
 
 **Control flow.** A fixed pre-check (`input_guardrail`, then `load_memory`) runs first. Then the agent loop calls the tools, capped at 6 model steps (`MAX_AGENT_STEPS`). Then `citation_and_safety_gate` runs, the answer is returned, and `save_memory` stores the thread history. There are no subagents in v0. The requests are short lookups, and each subagent adds a model round trip that counts against the 12 s budget. LangSmith traces show the whole path, so debugging stays transparent. Because live ENTSO-E calls are slow, P95 latency is reported separately for requests that call ENTSO-E and for those that don't.
 
@@ -175,11 +175,10 @@ The citation gate checks that each deadline has a page reference (pp. 28–31) a
 
 ```mermaid
 flowchart LR
-    UI["Browser UI<br/>one static HTML page + Tailwind<br/>served by FastAPI"] --> API["FastAPI on Render<br/>LangChain agent + guard"]
+    UI["Browser UI<br/>one static HTML page + Tailwind<br/>memory in local storage"] --> API["FastAPI on Vercel<br/>serverless function, stateless"]
     API --> LLM["LLM gateway<br/>Haiku 5.5 + Cohere Embed v4"]
-    API --> QD["Qdrant, local mode<br/>index rebuilt from PDFs at startup"]
+    API --> QD["Qdrant in memory<br/>loaded from a prebuilt index file"]
     API --> EXT["ENTSO-E REST API<br/>+ Tavily search"]
-    API --> MEM[("In-memory checkpointer and store<br/>reset on restart")]
     API -.-> LS["LangSmith<br/>traces and latency"]
     EVAL["Eval harness<br/>DeepEval + code checks"] -.-> API
 ```
@@ -187,16 +186,16 @@ flowchart LR
 **Choices and reasons**
 
 - **Embedding model: Cohere Embed v4 (1536 dimensions).** I chose it because it performed well in Technical Challenge 4, so the Task 5 retrieval numbers compare directly with Week 4. I considered OpenAI `text-embedding-3-small`, which is also available through the gateway, but switching would break that comparison.
-- **Vector database: Qdrant, local mode.** I chose it because the course used it throughout, and it needs no separate account. Local mode lives on the server's disk, which free hosts wipe on restart, so the app rebuilds the index from the committed PDFs at startup. I considered Chroma, which has the same restart problem, and Pinecone, which needs an account and a more rigid hybrid setup than this project needs.
+- **Vector database: Qdrant, in memory, loaded from a prebuilt index file.** I chose Qdrant because the course used it throughout and it needs no separate account. Serverless functions can't keep an on-disk index between requests, and re-embedding the corpus on every cold start would be slow and cost money. So I build the index once on my machine with `scripts/build_index.py`, commit the small index file (about 4 MB), and the function loads it into memory at cold start, with no embedding calls. I considered Chroma, which has the same disk problem, and Pinecone, which needs an account and a more rigid hybrid setup than this project needs.
 - **Observability: LangSmith.** It traces every model call, tool call and memory read, with latency per step, which Task 5 needs. I considered Langfuse and Arize Phoenix, and skipped them to save setup time before the deadline.
 - **Evaluation framework: DeepEval plus small code checks.** DeepEval provides the retrieval, faithfulness and relevancy metrics the brief names, and uses a judge model. Code checks need no judge and are the most reliable way to test the refusal rows, such as checking that rows 13–15 contain a refusal. The judge is Haiku through the gateway, and Task 5 validates it against 15 hand labels. I considered Ragas, which has similar metrics but more setup, and manual review alone, which is too slow to repeat after each change.
 - **User interface: one static HTML page with Tailwind, served by FastAPI.** One deployment works in any phone or laptop browser, and the two layouts (1280px and 390px) are simpler in plain HTML. I considered Next.js, which needs a second build and deployment, and Streamlit or Gradio, which give weaker mobile layouts and less control over the citations panel.
-- **Deployment target: Render, one web service.** One service serves both the API and the page, deploys from GitHub, and keeps secrets in its environment settings. Before deploying, check that Render supports the Python version pinned in `pyproject.toml`. I considered Vercel, which suits a separate frontend and we don't have one, and AWS ECS or Lambda, which need too much setup for the deadline.
+- **Deployment target: Vercel, FastAPI as a Python function.** I chose Vercel because the course deployed FastAPI apps there (Session 2), it connects to GitHub so every push deploys, and it keeps secrets in its environment settings. A `vercel.json` routes every request to `api/index.py`, which exposes the FastAPI app. Vercel supports Python 3.14, the version this project uses. Because functions are stateless, the design above avoids server-side memory and disk. I considered Render, which would also work but is not in the course, and AWS ECS or Lambda, which need too much setup for the deadline.
 - **External data: entsoe-py for ENTSO-E, Tavily for news.** ENTSO-E is the authoritative source for prices and flows, and Tavily gives dated public notices. I considered Tavily alone, but search results can't give exact flows or prices.
 
 ### 6. Core requirements
 
-**Memory component.** Short-term memory is LangGraph's in-memory checkpointer, keyed by `thread_id`. Long-term memory is an in-memory store keyed by user, written only on explicit preferences and read at the start of every request. Both reset on restart, and the SQLite upgrade is listed under Task 7.
+**Memory component.** Short-term memory is the conversation the browser sends with each request (the last 10 messages). Long-term memory is the saved preferences the browser sends with each request, written only when the user states a durable preference. Both live in the browser because the server is stateless. The limits, and the server-side upgrade, are described in Task 2 section 3.
 
 **Cross-device browser support (phone and laptop).** One responsive HTML page, styled with Tailwind, runs in any browser with no install. On desktop (1280px and wider) it shows the chat and citations side by side. On mobile (390px) it shows one column, with collapsible sources and the advisory banner. While a request runs, the page shows a notice that live ENTSO-E lookups can take 10–20 seconds. Each answer ends with a "Sources and timing" line listing which sources were used (documents, ENTSO-E, Tavily) and the time taken, so the user can see where ENTSO-E was used. I will check it on a real phone before submission.
 
@@ -235,5 +234,5 @@ The application pairs a static, indexed public corpus (for rules, asset facts, a
 
 - **Zero PII, zero proprietary data, zero MNPI:** the prototype indexes 100% public documents and public APIs. It contains no personal data, no private bid curves, and no material non-public information. Because nothing in the index is private, every user sees the same data and v0 needs no access tiers.
 - **Independent portfolio disclaimer:** the UI footer and README.md state explicitly that this is an independent educational project not affiliated with, endorsed by, or connected to Alpiq AG, Swissgrid, or ACER.
-- **Access and secret hygiene:** API keys (`OPENAI_API_KEY` for the gateway, `ENTSOE_API_TOKEN`, `TAVILY_API_KEY`, `LANGSMITH_API_KEY`) live only in environment variables / `.env` (git-ignored, documented in `.env.example`). The Qdrant index is not committed: it is rebuilt at startup from the PDFs in `data/raw/`. Because ENTSO-E passes its token in query parameters, raw request URLs are scrubbed from logs and LangSmith traces.
+- **Access and secret hygiene:** API keys (`OPENAI_API_KEY` for the gateway, `ENTSOE_API_TOKEN`, `TAVILY_API_KEY`, `LANGSMITH_API_KEY`) live only in environment variables / `.env` (git-ignored, documented in `.env.example`). The index is built offline by `scripts/build_index.py` from the PDFs in `data/raw/` and committed as `data/index/`, so the deployed function never calls the embedding model to build it. Because ENTSO-E passes its token in query parameters, raw request URLs are scrubbed from logs and LangSmith traces.
 - **What must change for real trading-floor deployment:** connecting real desk data would require role-based access control (RBAC) separating trading and compliance views, encrypted VPC-hosted vector storage and self-hosted/zero-data-retention LLM endpoints, audit logging of every prompt and human sign-off for REMIT/regulatory review, and strict data-loss prevention (DLP) preventing unannounced outage details from leaking to external web search queries.
