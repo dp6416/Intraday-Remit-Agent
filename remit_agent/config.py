@@ -17,6 +17,7 @@ def _require(name:str) -> str:
 LLM_MODEL = _require("LLM_MODEL") 
 LLM_API_BASE = _require("LLM_API_BASE")
 OPENAI_API_KEY = _require("OPENAI_API_KEY")
+TEMPERATURE = 1
 EMBED_MODEL = _require("EMBED_MODEL")
 EMBED_DIMENSIONS = int(_require("EMBED_DIMENSIONS"))
 TAVILY_API_KEY = _require("TAVILY_API_KEY")
