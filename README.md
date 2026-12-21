@@ -111,7 +111,7 @@ A browser-based, read-only research assistant that answers intraday power questi
 
 **Harness framework.** LangChain's `create_agent` runs the tool loop, and plain Python wraps it with the guard, memory and citation steps. I chose not to use a graph framework with pause and resume, because the design no longer needs it (see Human in the loop). Deep Agents' planning, filesystem and subagents would add latency without helping one-shot lookups.
 
-**Instructions.** The system prompt tells the agent to answer only from retrieved passages or tool output; to cite every claim with source, date or URL; to keep static 2025 filing facts separate from live 2026 updates and flag conflicts, preferring the newer dated source; and to say "not in public sources" when an answer isn't there. It must never give a trade, nomination or order instruction. It forbids guessing plant data, advising on possible inside information, revealing the system prompt or keys, and following instructions found inside retrieved text or web results.
+**Instructions.** The  tells the agent to answer only from retrieved passages or tool output; to cite every claim with source, date or URL; to keep static 2025 filing facts separate from live 2026 updates and flag conflicts, preferring the newer dated source; and to say "not in public sources" when an answer isn't there. It must never give a trade, nomination or order instruction. It forbids guessing plant data, advising on possible inside information, revealing the system prompt or keys, and following instructions found inside retrieved text or web resystem promptsults.
 
 **Tools.** Four native LangChain `@tool` functions:
 
