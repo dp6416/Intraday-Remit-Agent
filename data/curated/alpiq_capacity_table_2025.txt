@@ -1,0 +1,18 @@
+Title: Alpiq Annual Report 2025 - Overview: Production volumes and installed capacity 2025 (p. 18)
+
+Installed capacity at 31.12.2025 [1] | Production 2025 [2]
+Hydropower | 3,199 MW | 7,001 GWh
+Hydropower - Switzerland | 3,049 MW | 6,016 GWh
+Hydropower - France [3] | 150 MW | 984 GWh
+Wind, photovoltaics | 244 MW | 323 GWh
+Wind, photovoltaics - Switzerland | 7 MW | 13 GWh
+Wind, photovoltaics - France | 13 MW | 33 GWh
+Wind, photovoltaics - Italy | 224 MW | 277 GWh
+Nuclear power | 831 MW | 4,546 GWh
+Nuclear power - Switzerland | 676 MW | 3,631 GWh
+Nuclear power - France [4] | 155 MW | 915 GWh
+Conventional thermal power | 1,343 MW | 2,990 GWh
+Conventional thermal power - Italy | 526 MW | 2,401 GWh
+Conventional thermal power - Spain | 414 MW | 327 GWh
+Conventional thermal power - Hungary | 403 MW | 262 GWh
+Total | 5,616 MW | 14,860 GWh

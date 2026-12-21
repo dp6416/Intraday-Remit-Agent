@@ -1,4 +1,4 @@
-"""Factories for the chat model, the guard model and the embedding model, all through the gateway."""
+"""Factories for the chat model, the guard model and the embedding model, all through the gateway.""" #1
 from remit_agent import config
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
