@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Intraday REMIT Agent</title>
+  </head>
+  <body>
+    <main>
+      <h1>Intraday REMIT Agent</h1>
+
+      <form id="chat-form">
+        <label for="message">Ask a question</label><br />
+        <textarea id="message" name="message" rows="3" cols="50" required></textarea><br />
+        <button id="send-btn" type="submit">Send</button>
+        <button id="clear-btn" type="button">Clear history</button>
+      </form>
+
+      <section aria-live="polite">
+        <h2>Answer</h2>
+        <pre id="answer"></pre>
+        <div id="meta"></div>
+      </section>
+
+      <section>
+        <h2>History</h2>
+        <pre id="history-view"></pre>
+      </section>
+    </main>
+
+    <script>
+      const HISTORY_KEY = "remit_chat_history";
+      const PREFS_KEY = "remit_chat_preferences";
+
+      const form = document.getElementById("chat-form");
+      const messageEl = document.getElementById("message");
+      const sendBtn = document.getElementById("send-btn");
+      const clearBtn = document.getElementById("clear-btn");
+      const answerEl = document.getElementById("answer");
+      const metaEl = document.getElementById("meta");
+      const historyViewEl = document.getElementById("history-view");
+
+      function loadJson(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      function saveJson(key, value) {
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+
+      function renderHistory() {
+        const history = loadJson(HISTORY_KEY, []);
+        historyViewEl.textContent = JSON.stringify(history, null, 2);
+      }
+
+      renderHistory();
+
+      clearBtn.addEventListener("click", () => {
+        localStorage.removeItem(HISTORY_KEY);
+        renderHistory();
+        answerEl.textContent = "";
+        metaEl.textContent = "";
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = messageEl.value.trim();
+        if (!message) return;
+
+        const history = loadJson(HISTORY_KEY, []);
+        const preferences = loadJson(PREFS_KEY, []);
+
+        sendBtn.disabled = true;
+        answerEl.textContent = "Thinking...";
+        metaEl.textContent = "";
+
+        try {
+          const res = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message, history, preferences }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.detail || `HTTP ${res.status}`);
+          }
+
+          answerEl.textContent = data.answer ?? "";
+
+          const flags = [];
+          if (data.refused) flags.push("refused=true");
+          if (data.sensitive) flags.push("sensitive=true");
+          if (typeof data.elapsed_s === "number") flags.push(`${data.elapsed_s}s`);
+          if (Array.isArray(data.sources_used) && data.sources_used.length) {
+            flags.push(`sources: ${data.sources_used.join(", ")}`);
+          }
+          metaEl.textContent = flags.join(" | ");
+
+          const nextHistory = [
+            ...history,
+            { role: "user", content: message },
+            { role: "assistant", content: data.answer ?? "" },
+          ];
+          saveJson(HISTORY_KEY, nextHistory);
+
+          if (Array.isArray(data.new_preferences) && data.new_preferences.length) {
+            const mergedPrefs = Array.from(new Set([...preferences, ...data.new_preferences]));
+            saveJson(PREFS_KEY, mergedPrefs);
+          }
+
+          messageEl.value = "";
+          renderHistory();
+        } catch (err) {
+          answerEl.textContent = `Error: ${err.message}`;
+        } finally {
+          sendBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
