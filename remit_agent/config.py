@@ -38,6 +38,7 @@ MAX_AGENT_STEPS = 6
 ROOT_DIR =Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT_DIR/"data"/"raw"
 CURATED_DIR = ROOT_DIR/"data"/"curated"
+FRONTEND_DIR = ROOT_DIR/"frontend"
 INDEX_DIR = ROOT_DIR/"data"/"index"
 COLLECTION_NAME = "intraday_remit"
 
@@ -46,7 +47,7 @@ CHUNK_SIZE_CHARS = 1800
 CHUNK_OVERLAP_CHARS = 240
 
 # --- Output limitations ---
-MAX_TOOL_CHARS = 3000
+MAX_TOOL_CHARS = 8000   # room for TOP_K chunks of about 1800 characters plus their tags
 
 ENTSOE_CACHE_TTL_S = 600 #seconds response is cached
 

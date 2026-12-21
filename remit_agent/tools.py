@@ -1,27 +1,19 @@
 """The agent tools: document search, ENTSO-E market data and live news search."""
 
 from langchain.tools import tool
+
 from remit_agent import config
 from remit_agent.retrievers import retrieve
 
+
 def format_hits(hits) -> str:
-    max_tool_char = config.MAX_TOOL_CHARS
+    """Format retrieved chunks: a [doc_source, p.N] citation tag, the section heading, then the text."""
     blocks = []
-
     for hit in hits:
-        if isinstance(hit, dict):
-            meta = hit.get("metadata") or {}
-            text = hit.get("text") or hit.get("page_content") or ""
-        else:
-            meta = getattr(hit, "metadata", None) or {}
-            text = getattr(hit, "page_content", "") or ""
-
-        source = meta.get("doc_source", "unknown")
-        page = meta.get("page", "?")
-        heading = meta.get("section_heading", "")
-        blocks.append(f"{source} - {page} - {heading}\n {text[:max_tool_char]}")
-
-    return "\n".join(blocks)
+        meta = hit.metadata or {}
+        tag = f"[{meta.get('doc_source', 'unknown')}, p.{meta.get('page', '?')}]"
+        blocks.append(f"{tag} {meta.get('section_heading', '')}\n{hit.page_content}")
+    return "\n\n".join(blocks)[: config.MAX_TOOL_CHARS]
 
 
 @tool
@@ -48,6 +40,5 @@ def search_regulations_and_reports(query: str) -> str:
     - Prefer 2026 Interim Report over 2025 Annual Report when dated facts conflict.
     - Cite the REMIT Regulation for binding obligations and ACER Guidance for
       non-binding interpretation.
-      -Search in English
     """
     return format_hits(retrieve(query))

@@ -1,8 +1,6 @@
 """Command-line chat for testing the agent locally: uv run python -m remit_agent."""
-from remit_agent import config
 from remit_agent.agent import build_agent
 from remit_agent.tools import search_regulations_and_reports
-
 
 TOOLS = [search_regulations_and_reports]
 def main():

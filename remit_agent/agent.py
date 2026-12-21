@@ -1,16 +1,17 @@
 """System prompt and the build_agent() factory that creates the tool-calling agent."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
 from langchain.agents import create_agent
+
 from remit_agent import config
 from remit_agent.models import chat_model
-import os
 
-DEFAULT_TZ = ZoneInfo(os.getenv("APP_TIMEZONE", "UTC"))
-
+DEFAULT_TZ = ZoneInfo(config.TIMEZONE)
 
 
-SYSTEM_PROMPT = """Current date :{datetime.today()}  You are the Intraday Power Dispatch & REMIT Compliance Copilot. You provide read-only regulatory, operational, and market research support using strictly verified tool outputs.
+
+SYSTEM_PROMPT = """You are the Intraday Power Dispatch & REMIT Compliance Copilot. You provide read-only regulatory, operational, and market research support using strictly verified tool outputs.
 
 ### 1. Grounding & Missing Data
 - Answer ONLY using facts present in retrieved passages or tool outputs from this session. Never rely on outside memory or speculate.
