@@ -1,10 +1,8 @@
 """Factories for the chat model, the guard model and the embedding model, all through the gateway.""" #1
-from remit_agent import config
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
-COACH_MODEL = "claude-opus-5-5"
-JUDGE_MODEL = "claude-haiku-5-5"
-EMBED_MODEL = "cohere-embed-v4"
+from remit_agent import config
+
 
 def chat_model() -> ChatOpenAI:
     """This is the main model that performs the researchs and writes the answer."""

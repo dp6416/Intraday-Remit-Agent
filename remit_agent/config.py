@@ -39,7 +39,7 @@ ROOT_DIR =Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT_DIR/"data"/"raw"
 CURATED_DIR = ROOT_DIR/"data"/"curated"
 INDEX_DIR = ROOT_DIR/"data"/"index"
-COLLECTION_NAME = "intradat_remit"
+COLLECTION_NAME = "intraday_remit"
 
 # --- Chunking ---
 CHUNK_SIZE_CHARS = 1800

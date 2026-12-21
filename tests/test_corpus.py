@@ -1,3 +1,5 @@
+import pytest
+
 from remit_agent.corpus import build_corpus
 
 REQUIRED_KEYS = {
@@ -9,8 +11,14 @@ REQUIRED_KEYS = {
     "chunk_id",
 }
 
-def test_metadata_and_swissgrid_pages():
-    docs = build_corpus()
+
+@pytest.fixture(scope="module")
+def docs():
+    """Build the corpus once for all tests in this file (it takes several seconds)."""
+    return build_corpus()
+
+
+def test_metadata_and_swissgrid_pages(docs):
     assert docs, "Expected non-empty corpus"
 
     for doc in docs:
@@ -24,8 +32,7 @@ def test_metadata_and_swissgrid_pages():
     assert any(28 <= page <= 31 for page in swissgrid_pages)
 
 
-def test_curated_capacity_table():
-    docs = build_corpus()
+def test_curated_capacity_table(docs):
     table_docs = [
         doc
         for doc in docs
@@ -35,9 +42,8 @@ def test_curated_capacity_table():
     ]
     assert table_docs
 
-def test_page_offsets():
-    docs = build_corpus()
 
+def test_page_offsets(docs):
     capacity_docs = [
         doc
         for doc in docs
@@ -53,3 +59,8 @@ def test_page_offsets():
     ]
     assert intraday_docs
     assert any(28 <= doc.metadata["page"] <= 31 for doc in intraday_docs)
+
+
+def test_running_headers_are_removed(docs):
+    assert not any("02011R1227" in doc.page_content for doc in docs)
+    assert not any("Technical Balance Group Regulations 28/60" in doc.page_content for doc in docs)
