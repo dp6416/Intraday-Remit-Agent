@@ -31,6 +31,7 @@
     <script>
       const HISTORY_KEY = "remit_chat_history";
       const PREFS_KEY = "remit_chat_preferences";
+      const MAX_HISTORY = 10; // must match MAX_HISTORY_MESSAGES on the server
 
       const form = document.getElementById("chat-form");
       const messageEl = document.getElementById("message");
@@ -72,7 +73,7 @@
         const message = messageEl.value.trim();
         if (!message) return;
 
-        const history = loadJson(HISTORY_KEY, []);
+        const history = loadJson(HISTORY_KEY, []).slice(-MAX_HISTORY);
         const preferences = loadJson(PREFS_KEY, []);
 
         sendBtn.disabled = true;
@@ -88,7 +89,7 @@
 
           const data = await res.json();
           if (!res.ok) {
-            throw new Error(data.detail || `HTTP ${res.status}`);
+            throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
           }
 
           answerEl.textContent = data.answer ?? "";
@@ -107,7 +108,7 @@
             { role: "user", content: message },
             { role: "assistant", content: data.answer ?? "" },
           ];
-          saveJson(HISTORY_KEY, nextHistory);
+          saveJson(HISTORY_KEY, nextHistory.slice(-MAX_HISTORY));
 
           if (Array.isArray(data.new_preferences) && data.new_preferences.length) {
             const mergedPrefs = Array.from(new Set([...preferences, ...data.new_preferences]));
