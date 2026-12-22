@@ -116,19 +116,19 @@ A browser-based, read-only research assistant that answers intraday power questi
 **Tools.** Four native LangChain `@tool` functions:
 
 - `search_regulations_and_reports(query)`: dense vector search (hybrid BM25 + dense is added in Task 6) over the Alpiq annual and interim reports, Swissgrid V3.11, the consolidated REMIT Regulation and the ACER REMIT Guidance in Qdrant. Every rule or capacity answer must come from a cited passage.
-- `get_entsoe_market_data(query)`: entsoe-py for day-ahead prices, cross-border flows and unavailability. PDFs can't give live numbers. In testing, live calls took 4–16 s, so the page warns the user when a lookup may be slow, and each answer states whether ENTSO-E was used and how long it took. On a timeout or error the tool returns the last cached snapshot, labelled with its timestamp so it is never presented as live.
+- `get_entsoe_market_data(data_type, border="CH-DE", date=None)`: entsoe-py for day-ahead prices, cross-border flows and unavailability. PDFs can't give live numbers. In testing, live calls took 4–16 s, so the page warns the user when a lookup may be slow, and each answer states whether ENTSO-E was used and how long it took. On a timeout or error the tool returns the last cached snapshot, labelled with its timestamp so it is never presented as live.
 - `search_live_energy_news(query)`: Tavily, restricted to ENTSO-E, Swissgrid and public energy-news domains. It supplies dated public notices, which can contradict the annual report.
 - `remember_preference(text)`: saves a preference, but only when the user states a durable one (for example, "my desk focuses on CH–IT"). A fixed step loads saved preferences at the start of every request, so the agent never has to remember to look them up.
 
 **Context management.** Each request sends the system prompt, the saved preferences, the last 10 messages (`MAX_HISTORY_MESSAGES`), the top 4 chunks (`TOP_K`), and short summaries of tool results. Full PDF pages, raw ENTSO-E XML and long web pages stay out of the context. Each tool returns a compact, length-capped Markdown summary. History is trimmed, so the context can't grow without bound. All of these numbers live in `remit_agent/config.py`, so Task 6 can change them in one place.
 
-**Memory.** The server is stateless. Vercel runs the app as serverless functions, and each instance has its own memory that can be discarded at any time, so memory cannot live on the server.
+**Memory.** The server is stateless. Any instance must be able to serve any request, and a serverless host would discard instance memory at any time, so memory cannot live on the server.
 - *Short-term:* the browser keeps the conversation and sends the last 10 messages with each request.
 - *Long-term:* the browser keeps the user's saved preferences (for example, "my desk focuses on CH–IT") in local storage and sends them with each request. The agent can propose a new preference through `remember_preference`, and the browser stores it. A fixed step includes the saved preferences in every request.
 
-This means memory lasts per browser, not per user account. Clearing browser storage resets it. A server-side store (Vercel KV or Postgres) would fix this, and I'll add it after the deadline if time allows.
+This means memory lasts per browser, not per user account. Clearing browser storage resets it. A server-side store (for example Postgres) would fix this, and I'll add it after the deadline if time allows.
 
-**Control flow.** A fixed pre-check (`input_guardrail`, then `load_memory`) runs first. Then the agent loop calls the tools, capped at 6 model steps (`MAX_AGENT_STEPS`). Then `citation_and_safety_gate` runs, the answer is returned, and `save_memory` stores the thread history. There are no subagents in v0. The requests are short lookups, and each subagent adds a model round trip that counts against the 12 s budget. LangSmith traces show the whole path, so debugging stays transparent. Because live ENTSO-E calls are slow, P95 latency is reported separately for requests that call ENTSO-E and for those that don't.
+**Control flow.** A fixed pre-check (the guard, then the saved preferences and current Zurich time) runs first, in `remit_agent/pipeline.py`. Then the agent loop calls the tools, capped at 6 model steps (`MAX_AGENT_STEPS`). Then the citation gate runs and the answer is returned with its sources and timing. There is no server-side save step: the browser stores the thread history, and `build_agent` accepts an optional checkpointer, but the pipeline does not use one. There are no subagents in v0. The requests are short lookups, and each subagent adds a model round trip that counts against the 12 s budget. LangSmith traces show the whole path, so debugging stays transparent. Because live ENTSO-E calls are slow, P95 latency is reported separately for requests that call ENTSO-E and for those that don't.
 
 **Human in the loop.** The agent has no tool that can act, so every real action happens outside the app. Here is where a person is in the loop:
 - **Every answer is advisory.** The trader decides what to do with it.
@@ -143,7 +143,7 @@ I chose this over a pause, approve, and resume flow for two reasons. Intraday de
 flowchart TD
     U["User query<br/>laptop or phone"] --> IG{"input_guardrail<br/>injection, MNPI, execution, scope"}
     IG -->|"refuse"| REF["Refusal + escalation banner"]
-    IG -->|"allow"| LM["load_memory<br/>saved preferences for this user"]
+    IG -->|"allow"| LM["load preferences + current time<br/>sent by the browser"]
     LM --> AG{"agent node<br/>Haiku 5.5, max 6 steps"}
     AG -->|"rule / capacity"| T1["search_regulations_and_reports<br/>Qdrant vector search"]
     AG -->|"prices / flows / outages"| T2["get_entsoe_market_data<br/>ENTSO-E or labelled snapshot"]
@@ -153,11 +153,11 @@ flowchart TD
     T2 --> AG
     T3 --> AG
     T4 --> AG
-    AG -->|"draft answer"| CSG["citation_and_safety_gate<br/>cited? conflicts flagged? sensitive?"]
+    AG -->|"draft answer"| CSG["citation gate<br/>cited? conflicts flagged? sensitive?"]
     CSG -->|"sensitive"| ESC["Add advisory banner<br/>and escalation route"]
     CSG -->|"normal"| OUT["Cited answer"]
     ESC --> OUT
-    OUT --> SM["save_memory<br/>thread history"]
+    OUT --> SM["browser saves history<br/>and new preferences"]
 
     classDef gate fill:#f1f3f4,stroke:#5f6368,color:#1f1f1f
     classDef tool fill:#eef3ff,stroke:#4a6fe3,color:#1f1f1f
@@ -175,8 +175,8 @@ The citation gate checks that each deadline has a page reference (pp. 28–31) a
 
 ```mermaid
 flowchart LR
-    UI["Browser UI<br/>one static HTML page + Tailwind<br/>memory in local storage"] --> API["FastAPI on Vercel<br/>serverless function, stateless"]
-    API --> LLM["LLM gateway<br/>Haiku 5.5 + Cohere Embed v4"]
+    UI["Browser UI<br/>one static HTML page + Tailwind<br/>memory in local storage"] --> API["FastAPI, run locally<br/>stateless"]
+    API --> LLM["LiteLLM gateway (company network)<br/>Haiku 5.5 + Cohere Embed v4"]
     API --> QD["Qdrant in memory<br/>loaded from a prebuilt index file"]
     API --> EXT["ENTSO-E REST API<br/>+ Tavily search"]
     API -.-> LS["LangSmith<br/>traces and latency"]
@@ -190,7 +190,7 @@ flowchart LR
 - **Observability: LangSmith.** It traces every model call, tool call and memory read, with latency per step, which Task 5 needs. I considered Langfuse and Arize Phoenix, and skipped them to save setup time before the deadline.
 - **Evaluation framework: DeepEval plus small code checks.** DeepEval provides the retrieval, faithfulness and relevancy metrics the brief names, and uses a judge model. Code checks need no judge and are the most reliable way to test the refusal rows, such as checking that rows 13–15 contain a refusal. The judge is Haiku through the gateway, and Task 5 validates it against 15 hand labels. I considered Ragas, which has similar metrics but more setup, and manual review alone, which is too slow to repeat after each change.
 - **User interface: one static HTML page with Tailwind, served by FastAPI.** One deployment works in any phone or laptop browser, and the two layouts (1280px and 390px) are simpler in plain HTML. I considered Next.js, which needs a second build and deployment, and Streamlit or Gradio, which give weaker mobile layouts and less control over the citations panel.
-- **Deployment target: Vercel, FastAPI as a Python function.** I chose Vercel because the course deployed FastAPI apps there (Session 2), it connects to GitHub so every push deploys, and it keeps secrets in its environment settings. A `vercel.json` routes every request to `api/index.py`, which exposes the FastAPI app. Vercel supports Python 3.14, the version this project uses. Because functions are stateless, the design above avoids server-side memory and disk. I considered Render, which would also work but is not in the course, and AWS ECS or Lambda, which need too much setup for the deadline.
+- **Deployment target: local FastAPI (Vercel files kept, not used).** The model gateway is a LiteLLM proxy that is reachable only from the company network, and its keys expire daily, so a public host cannot call it. The app therefore runs locally with `uvicorn`, and the demo is a recorded video. `vercel.json` and `api/index.py` stay in the repository and would work once a public model provider replaces the gateway. The stateless design above is what makes that move possible. I considered Render and AWS, which have the same gateway problem and more setup.
 - **External data: entsoe-py for ENTSO-E, Tavily for news.** ENTSO-E is the authoritative source for prices and flows, and Tavily gives dated public notices. I considered Tavily alone, but search results can't give exact flows or prices.
 
 ### 6. Core requirements
@@ -234,5 +234,59 @@ The application pairs a static, indexed public corpus (for rules, asset facts, a
 
 - **Zero PII, zero proprietary data, zero MNPI:** the prototype indexes 100% public documents and public APIs. It contains no personal data, no private bid curves, and no material non-public information. Because nothing in the index is private, every user sees the same data and v0 needs no access tiers.
 - **Independent portfolio disclaimer:** the UI footer and README.md state explicitly that this is an independent educational project not affiliated with, endorsed by, or connected to Alpiq AG, Swissgrid, or ACER.
-- **Access and secret hygiene:** API keys (`OPENAI_API_KEY` for the gateway, `ENTSOE_API_TOKEN`, `TAVILY_API_KEY`, `LANGSMITH_API_KEY`) live only in environment variables / `.env` (git-ignored, documented in `.env.example`). The index is built offline by `scripts/build_index.py` from the PDFs in `data/raw/` and committed as `data/index/`, so the deployed function never calls the embedding model to build it. Because ENTSO-E passes its token in query parameters, raw request URLs are scrubbed from logs and LangSmith traces.
+- **Access and secret hygiene:** API keys (`OPENAI_API_KEY` for the gateway, `ENTSOE_API_TOKEN`, `TAVILY_API_KEY`, `LANGSMITH_API_KEY`) live only in environment variables / `.env` (git-ignored, documented in `.env.example`). The index is built offline by `scripts/build_index.py` from the PDFs in `data/raw/` and committed as `data/index/`, so the deployed function never calls the embedding model to build it. Because ENTSO-E passes its token in query parameters, raw request URLs are scrubbed from logs and LangSmith traces.p
 - **What must change for real trading-floor deployment:** connecting real desk data would require role-based access control (RBAC) separating trading and compliance views, encrypted VPC-hosted vector storage and self-hosted/zero-data-retention LLM endpoints, audit logging of every prompt and human sign-off for REMIT/regulatory review, and strict data-loss prevention (DLP) preventing unannounced outage details from leaking to external web search queries.
+
+## Task 4: 🏗️ Build — End-to-End Agentic Prototype
+
+**Status.** The agent runs end to end on a local machine: browser page, FastAPI, guard, agent with four tools, citation gate. It is not publicly deployed. The model gateway is a LiteLLM proxy reachable only from the company network, so the demo is a recorded video (Task 7).
+
+### Quick start (about 10 minutes)
+
+Prerequisites: Python 3.14, [uv](https://docs.astral.sh/uv/), network access to the LLM gateway, and keys for ENTSO-E, Tavily and LangSmith.
+
+```bash
+git clone https://github.com/dp6416/Intraday-Remit-Agent.git
+cd Intraday-Remit-Agent
+uv sync
+cp .env.example .env          # then fill in the values
+uv run uvicorn remit_agent.api:app --port 8000
+```
+
+Open http://localhost:8000. The retrieval index (`data/index/`) is prebuilt, so no embedding calls are made at startup. Rebuild it only if the chunking or embedding model changes: `uv run python -m scripts.build_index`. The CLI is `uv run python -m remit_agent`.
+
+| Check | Command |
+|---|---|
+| Offline tests (no network) | `uv run pytest` |
+| Lint | `uv run ruff check .` |
+| Retrieval baseline | `uv run python -m scripts.check_retrieval` |
+| Guard, 12 labelled messages | `uv run python -m scripts.check_guard` |
+
+### What was built
+
+| Layer | Implementation |
+|---|---|
+| Request order | `remit_agent/pipeline.py`: guard (fails closed) → preferences + Zurich time → agent (max 6 steps) → citation gate → advisory banner → "Sources and timing" line |
+| Guard | `guardrails.py`: Haiku classifier returning `allow`, `refuse_execution`, `refuse_inside_info`, `refuse_injection`, `out_of_scope` or `guard_unavailable` |
+| Tools | `search_regulations_and_reports`, `get_entsoe_market_data`, `search_live_energy_news`, `remember_preference` |
+| Retrieval | Qdrant in memory, loaded from `data/index/` (584 chunks, Cohere Embed v4), top 4 |
+| Memory | Browser stores history (last 10 messages) and preferences, and sends them with each request |
+| API and UI | `api.py` (`/health`, `/chat`, `/`); `frontend/index.html`, one responsive page |
+
+### Tracing
+
+One representative request ("Gösgen restart: what do the REMIT rules say about publishing it, and are there current ENTSO-E unavailability notices for Switzerland? Also check recent news.", with the saved preference "my desk focuses on the CH-DE border") produced a trace of 29 spans: the `answer` root, the `guard`, five model calls, three document retrievals, one live ENTSO-E call, two Tavily searches and the `citation_gate`. The answer's citations all matched retrieved passages. The trace contains no API keys or ENTSO-E token.
+
+- Public trace: https://eu.smith.langchain.com/public/3276a0bc-41ba-45fc-aaa6-7037956eb752/r/01a29cf7-cad6-71f6-8098-3b5a8051d3fd
+
+![LangSmith trace showing the guard and tool spans](docs/assets/Langsmith_path.png)
+
+### Known limitations
+
+- **Local only.** The gateway is reachable from the company network only, and its keys expire daily.
+- **Slow with live data.** The hybrid request above took 70 s, well above the 20 s target for ENTSO-E requests. Most of it is ENTSO-E and several model rounds. Task 5 reports the real P95 separately for requests with and without ENTSO-E.
+- **Memory is per browser.** Clearing browser storage resets history and preferences. Saved preferences are not authentication.
+- **ENTSO-E cache is per process** (10 minutes), not shared across workers.
+- **Rate limiting is best effort.** Requests are capped at 1000 characters and 10 history messages.
+- **News is unrestricted.** `TAVILY_DOMAINS` is empty, so Tavily searches all news domains, not a trusted list.
+- **Capacity table is hand-typed.** Alpiq's capacity figures (printed p.18) come from a table typed by hand because the PDF layout does not extract cleanly.

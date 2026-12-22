@@ -18,6 +18,8 @@ LLM_MODEL = _require("LLM_MODEL")
 LLM_API_BASE = _require("LLM_API_BASE")
 OPENAI_API_KEY = _require("OPENAI_API_KEY")
 TEMPERATURE = 1
+LLM_TIMEOUT_S = 25      # fail fast: Vercel stops a function after maxDuration, so a hanging call must not eat all of it
+LLM_MAX_RETRIES = 1
 EMBED_MODEL = _require("EMBED_MODEL")
 EMBED_DIMENSIONS = int(_require("EMBED_DIMENSIONS"))
 TAVILY_API_KEY = _require("TAVILY_API_KEY")
@@ -50,8 +52,18 @@ CHUNK_OVERLAP_CHARS = 240
 MAX_TOOL_CHARS = 8000   # room for TOP_K chunks of about 1800 characters plus their tags
 
 ENTSOE_CACHE_TTL_S = 600 #seconds response is cached
+ENTSOE_TIMEOUT_S = 30   # per request; ENTSO-E took 4-16 s on 18 Dec and timed out at 15 s on 21 Dec
 
-TAVILY_DOMAINS: list[str] = []  # Phase 7: fill with trusted domains; an empty list means unrestricted
+TAVILY_DOMAINS: list[str] = [
+    "entsoe.eu",
+    "swissgrid.ch",
+    "acer.europa.eu",
+    "alpiq.com",
+    "montelnews.com",
+    "montel.energy",
+    "argusmedia.com",
+    "icis.com",
+]  # Phase 7: fill with trusted domains; an empty list means unrestricted
 MAX_MESSAGE_CHARS = 1000 
 
 TIMEZONE = "Europe/Zurich"

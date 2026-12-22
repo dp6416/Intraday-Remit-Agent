@@ -37,3 +37,9 @@ Page numbers are **printed** page numbers (what a reader sees), not PDF page num
 - `TAVILY_DOMAINS`: which trusted domains (Phase 7). The README promises a restricted list.
 - Eval judge model (Task 5): Sonnet 5.5 is the candidate; if chosen, update the README's evaluation framework line.
 - Vercel `maxDuration`: check the default and the maximum for the plan before setting it.
+
+## Update 22 Dec 2026
+- **Deployment: local only.** The LiteLLM gateway is reachable only from the company network and its keys expire daily, so Vercel is not used. `vercel.json` and `api/index.py` stay for a future public model provider. The demo is a recorded video.
+- **Tunables now in `config.py`:** `MAX_TOOL_CHARS` 8000, `ENTSOE_TIMEOUT_S` 30, `LLM_TIMEOUT_S` 25, `LLM_MAX_RETRIES` 1, `MAX_MESSAGE_CHARS` 1000.
+- **Guard prompt:** the injection category is described abstractly, because the gateway rejected the earlier prompt that quoted an injection example (all 12 checks returned `guard_unavailable`). After the change `check_guard` passes 12/12.
+- **Measured latency:** one hybrid question with live ENTSO-E took 70 s, above the 20 s target. Reported in Task 5.

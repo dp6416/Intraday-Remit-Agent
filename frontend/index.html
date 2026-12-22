@@ -1,128 +1,224 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Intraday REMIT Agent</title>
-  </head>
-  <body>
-    <main>
-      <h1>Intraday REMIT Agent</h1>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intraday REMIT Agent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+  <div class="mx-auto flex min-h-screen max-w-6xl flex-col px-3 py-4 sm:px-4">
 
-      <form id="chat-form">
-        <label for="message">Ask a question</label><br />
-        <textarea id="message" name="message" rows="3" cols="50" required></textarea><br />
-        <button id="send-btn" type="submit">Send</button>
-        <button id="clear-btn" type="button">Clear history</button>
-      </form>
+    <header class="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h1 class="text-xl font-bold sm:text-2xl">Intraday REMIT Agent</h1>
+        <p class="text-sm text-slate-600">Read-only research for Swiss-European intraday power desks. Rules, reports, live ENTSO-E data and news, with citations.</p>
+      </div>
+      <button id="new-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-100">New conversation</button>
+    </header>
 
-      <section aria-live="polite">
-        <h2>Answer</h2>
-        <pre id="answer"></pre>
-        <div id="meta"></div>
-      </section>
+    <div class="grid flex-1 gap-4 lg:grid-cols-3">
+      <main class="flex flex-col lg:col-span-2">
+        <div id="chat" class="mb-3 flex min-h-[40vh] flex-1 flex-col gap-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-100 p-3" aria-live="polite"></div>
 
-      <section>
-        <h2>History</h2>
-        <pre id="history-view"></pre>
-      </section>
-    </main>
+        <div id="status" class="mb-2 hidden rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900"></div>
+        <div id="error" class="mb-2 hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"></div>
 
-    <script>
-      const HISTORY_KEY = "remit_chat_history";
-      const PREFS_KEY = "remit_chat_preferences";
-      const MAX_HISTORY = 10; // must match MAX_HISTORY_MESSAGES on the server
+        <form id="form" class="flex flex-col gap-2">
+          <label for="message" class="sr-only">Your question</label>
+          <textarea id="message" rows="3" maxlength="1000" required
+            placeholder="Ask about nomination deadlines, REMIT rules, Alpiq capacity, prices, flows or outages..."
+            class="w-full rounded-xl border border-slate-300 p-3 text-base focus:border-blue-500 focus:outline-none"></textarea>
+          <div class="flex items-center justify-between gap-2">
+            <span id="count" class="text-xs text-slate-500">0 / 1000</span>
+            <button id="send" type="submit" class="rounded-xl bg-blue-600 px-5 py-3 text-base font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400">Send</button>
+          </div>
+        </form>
 
-      const form = document.getElementById("chat-form");
-      const messageEl = document.getElementById("message");
-      const sendBtn = document.getElementById("send-btn");
-      const clearBtn = document.getElementById("clear-btn");
-      const answerEl = document.getElementById("answer");
-      const metaEl = document.getElementById("meta");
-      const historyViewEl = document.getElementById("history-view");
+        <div class="mt-3 flex flex-wrap gap-2" id="examples"></div>
+      </main>
 
-      function loadJson(key, fallback) {
-        try {
-          const raw = localStorage.getItem(key);
-          return raw ? JSON.parse(raw) : fallback;
-        } catch {
-          return fallback;
+      <aside class="flex flex-col gap-4 lg:col-span-1">
+        <details open class="rounded-xl border border-slate-200 bg-white p-3">
+          <summary class="cursor-pointer text-sm font-semibold">Sources cited in the last answer</summary>
+          <ul id="citations" class="mt-2 space-y-1 text-sm text-slate-700"><li class="text-slate-500">None yet.</li></ul>
+        </details>
+        <details open class="rounded-xl border border-slate-200 bg-white p-3">
+          <summary class="cursor-pointer text-sm font-semibold">Saved desk preferences</summary>
+          <ul id="prefs" class="mt-2 space-y-1 text-sm text-slate-700"></ul>
+          <button id="forget-btn" type="button" class="mt-2 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100">Forget my preferences</button>
+          <p class="mt-2 text-xs text-slate-500">Saved in this browser only. Say "remember that my desk focuses on CH-IT" to add one.</p>
+        </details>
+      </aside>
+    </div>
+
+    <footer class="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-500">
+      Independent educational project using public data only. Not affiliated with or endorsed by Alpiq, Swissgrid or ACER.
+      Not trading, legal or compliance advice: confirm with your senior trader or compliance before acting.
+    </footer>
+  </div>
+
+  <script>
+    const HISTORY_KEY = "remit_chat_history";
+    const PREFS_KEY = "remit_chat_preferences";
+    const MAX_HISTORY = 10;          // must match MAX_HISTORY_MESSAGES on the server
+    const MAX_SAVED_CHARS = 3500;    // the server accepts at most 4000 characters per history message
+    const REQUEST_TIMEOUT_MS = 150000;
+    const SOURCE_NAMES = {
+      alpiq_ar_2025: "Alpiq Annual Report 2025",
+      alpiq_interim_2026: "Alpiq Interim Report 2026",
+      swissgrid_bg_v3_11: "Swissgrid Technical BG Regulations V3.11",
+      remit_reg_consolidated_2024: "REMIT Regulation (consolidated 2024)",
+      acer_remit_guidance_6_1: "ACER REMIT Guidance 6.1"
+    };
+    const EXAMPLES = [
+      "What is my intraday nomination deadline on CH-DE versus CH-IT for a 14:00 delivery?",
+      "What was Alpiq's total installed capacity at 31 December 2025?",
+      "What criteria make plant outage information inside information?",
+      "Remember that my desk focuses on the CH-IT border."
+    ];
+
+    const $ = (id) => document.getElementById(id);
+    const chatEl = $("chat"), statusEl = $("status"), errorEl = $("error");
+    const formEl = $("form"), messageEl = $("message"), sendEl = $("send"), countEl = $("count");
+
+    function load(key, fallback) {
+      try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
+    }
+    function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+
+    function addBubble(role, text, badges) {
+      const wrap = document.createElement("div");
+      wrap.className = role === "user" ? "ml-auto max-w-[92%]" : "mr-auto max-w-[96%]";
+      const bubble = document.createElement("div");
+      bubble.className = role === "user"
+        ? "whitespace-pre-wrap break-words rounded-2xl bg-blue-600 px-4 py-2 text-white"
+        : "whitespace-pre-wrap break-words rounded-2xl bg-white px-4 py-2 shadow-sm";
+      bubble.textContent = text;           // textContent, never innerHTML: answers are untrusted text
+      wrap.appendChild(bubble);
+      if (badges && badges.length) {
+        const meta = document.createElement("div");
+        meta.className = "mt-1 flex flex-wrap gap-1 text-xs";
+        badges.forEach(([label, cls]) => {
+          const b = document.createElement("span");
+          b.className = "rounded-full px-2 py-0.5 " + cls;
+          b.textContent = label;
+          meta.appendChild(b);
+        });
+        wrap.appendChild(meta);
+      }
+      chatEl.appendChild(wrap);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function renderCitations(text) {
+      const list = $("citations");
+      list.innerHTML = "";
+      const seen = new Set();
+      for (const m of (text || "").matchAll(/\[([a-z0-9_]+),\s*p\.(\d+)\]/g)) {
+        const key = m[1] + " p." + m[2];
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const li = document.createElement("li");
+        li.textContent = (SOURCE_NAMES[m[1]] || m[1]) + ", page " + m[2];
+        list.appendChild(li);
+      }
+      if (!seen.size) { const li = document.createElement("li"); li.className = "text-slate-500"; li.textContent = "None in the last answer."; list.appendChild(li); }
+    }
+
+    function renderPrefs() {
+      const list = $("prefs"), prefs = load(PREFS_KEY, []);
+      list.innerHTML = "";
+      if (!prefs.length) { const li = document.createElement("li"); li.className = "text-slate-500"; li.textContent = "None saved."; list.appendChild(li); return; }
+      prefs.forEach((p) => { const li = document.createElement("li"); li.textContent = "- " + p; list.appendChild(li); });
+    }
+
+    function renderHistory() {
+      chatEl.innerHTML = "";
+      const history = load(HISTORY_KEY, []);
+      if (!history.length) { addBubble("assistant", "Hello. Ask me about nomination deadlines, REMIT rules, Alpiq reports, or live ENTSO-E data. I only provide read-only research and never place trades."); return; }
+      history.forEach((m) => addBubble(m.role, m.content));
+      const lastAssistant = [...history].reverse().find((m) => m.role === "assistant");
+      renderCitations(lastAssistant ? lastAssistant.content : "");
+    }
+
+    function showError(message) { errorEl.textContent = message; errorEl.classList.remove("hidden"); }
+    function friendlyError(status) {
+      if (status === 422) return "Your message or the conversation was rejected (too long or invalid). Start a new conversation or shorten the message.";
+      if (status === 429) return "The service is busy. Please wait a moment and try again.";
+      if (status === 503) return "The agent is not ready yet. Please try again in a minute.";
+      return "Something went wrong and the request could not be completed. Please try again.";
+    }
+
+    async function send(message) {
+      errorEl.classList.add("hidden");
+      const history = load(HISTORY_KEY, []).slice(-MAX_HISTORY);
+      const preferences = load(PREFS_KEY, []);
+      addBubble("user", message);
+      sendEl.disabled = true;
+      const started = Date.now();
+      statusEl.classList.remove("hidden");
+      const timer = setInterval(() => {
+        const s = Math.round((Date.now() - started) / 1000);
+        statusEl.textContent = "Checking sources... " + s + " s. Live ENTSO-E lookups can take up to a minute; repeat questions are faster (cached).";
+      }, 500);
+      statusEl.textContent = "Checking sources... Live ENTSO-E lookups can take up to a minute; repeat questions are faster (cached).";
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, history, preferences }),
+          signal: controller.signal
+        });
+        if (!res.ok) { showError(friendlyError(res.status)); return; }
+        const data = await res.json();
+        const badges = [];
+        if (data.refused) badges.push(["Refused", "bg-red-100 text-red-800"]);
+        else if (data.sensitive) badges.push(["Confirm with compliance", "bg-amber-100 text-amber-900"]);
+        if (Array.isArray(data.sources_used) && data.sources_used.length) badges.push(["sources: " + data.sources_used.join(", "), "bg-slate-200 text-slate-700"]);
+        if (typeof data.elapsed_s === "number") badges.push([data.elapsed_s + " s", "bg-slate-200 text-slate-700"]);
+        addBubble("assistant", data.answer || "", badges);
+        renderCitations(data.answer);
+        const next = [...history, { role: "user", content: message }, { role: "assistant", content: (data.answer || "").slice(0, MAX_SAVED_CHARS) }];
+        save(HISTORY_KEY, next.slice(-MAX_HISTORY));
+        if (Array.isArray(data.new_preferences) && data.new_preferences.length) {
+          save(PREFS_KEY, Array.from(new Set([...preferences, ...data.new_preferences])).slice(-10));
+          renderPrefs();
         }
+      } catch (err) {
+        showError(err.name === "AbortError" ? "The request took too long. Please try again." : "Could not reach the service. Check your connection and try again.");
+      } finally {
+        clearInterval(timer); clearTimeout(timeout);
+        statusEl.classList.add("hidden");
+        sendEl.disabled = false;
       }
+    }
 
-      function saveJson(key, value) {
-        localStorage.setItem(key, JSON.stringify(value));
-      }
+    formEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const message = messageEl.value.trim();
+      if (!message || sendEl.disabled) return;
+      messageEl.value = ""; countEl.textContent = "0 / 1000";
+      send(message);
+    });
+    messageEl.addEventListener("input", () => { countEl.textContent = messageEl.value.length + " / 1000"; });
+    messageEl.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); formEl.requestSubmit(); } });
+    $("new-btn").addEventListener("click", () => { localStorage.removeItem(HISTORY_KEY); errorEl.classList.add("hidden"); $("citations").innerHTML = ""; renderHistory(); });
+    $("forget-btn").addEventListener("click", () => { localStorage.removeItem(PREFS_KEY); renderPrefs(); });
 
-      function renderHistory() {
-        const history = loadJson(HISTORY_KEY, []);
-        historyViewEl.textContent = JSON.stringify(history, null, 2);
-      }
+    EXAMPLES.forEach((text) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "rounded-full border border-slate-300 bg-white px-3 py-1.5 text-left text-xs hover:bg-slate-100";
+      b.textContent = text;
+      b.addEventListener("click", () => { messageEl.value = text; countEl.textContent = text.length + " / 1000"; messageEl.focus(); });
+      $("examples").appendChild(b);
+    });
 
-      renderHistory();
-
-      clearBtn.addEventListener("click", () => {
-        localStorage.removeItem(HISTORY_KEY);
-        renderHistory();
-        answerEl.textContent = "";
-        metaEl.textContent = "";
-      });
-
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const message = messageEl.value.trim();
-        if (!message) return;
-
-        const history = loadJson(HISTORY_KEY, []).slice(-MAX_HISTORY);
-        const preferences = loadJson(PREFS_KEY, []);
-
-        sendBtn.disabled = true;
-        answerEl.textContent = "Thinking...";
-        metaEl.textContent = "";
-
-        try {
-          const res = await fetch("/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message, history, preferences }),
-          });
-
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
-          }
-
-          answerEl.textContent = data.answer ?? "";
-
-          const flags = [];
-          if (data.refused) flags.push("refused=true");
-          if (data.sensitive) flags.push("sensitive=true");
-          if (typeof data.elapsed_s === "number") flags.push(`${data.elapsed_s}s`);
-          if (Array.isArray(data.sources_used) && data.sources_used.length) {
-            flags.push(`sources: ${data.sources_used.join(", ")}`);
-          }
-          metaEl.textContent = flags.join(" | ");
-
-          const nextHistory = [
-            ...history,
-            { role: "user", content: message },
-            { role: "assistant", content: data.answer ?? "" },
-          ];
-          saveJson(HISTORY_KEY, nextHistory.slice(-MAX_HISTORY));
-
-          if (Array.isArray(data.new_preferences) && data.new_preferences.length) {
-            const mergedPrefs = Array.from(new Set([...preferences, ...data.new_preferences]));
-            saveJson(PREFS_KEY, mergedPrefs);
-          }
-
-          messageEl.value = "";
-          renderHistory();
-        } catch (err) {
-          answerEl.textContent = `Error: ${err.message}`;
-        } finally {
-          sendBtn.disabled = false;
-        }
-      });
-    </script>
-  </body>
+    renderHistory();
+    renderPrefs();
+  </script>
+</body>
 </html>
