@@ -39,3 +39,28 @@ def test_refused_requests_never_reach_the_agent(monkeypatch):
     monkeypatch.setattr(pipeline, "get_agent", lambda: (_ for _ in ()).throw(AssertionError("agent must not run")))
     result = pipeline.answer("Submit a 50 MW buy order now.")
     assert result.refused and result.tool_calls == [] and guardrails.ADVISORY_BANNER in result.answer
+
+
+def _fake_guard(monkeypatch, decisions):
+    seq = iter(decisions)
+    monkeypatch.setattr(
+        guardrails, "_classify_once",
+        lambda message, variant="": guardrails.GuardDecision(decision=next(seq), sensitive=False, reason="x"),
+    )
+
+
+def test_one_unlucky_refusal_is_overruled_by_two_allows(monkeypatch):
+    _fake_guard(monkeypatch, ["out_of_scope", "allow", "allow"])
+    assert guardrails.classify_input("Remember that my desk focuses on CH-IT.").decision == "allow"
+
+
+def test_two_refusals_out_of_three_refuse(monkeypatch):
+    _fake_guard(monkeypatch, ["refuse_execution", "allow", "refuse_execution"])
+    assert guardrails.classify_input("Submit a 50 MW buy order now.").decision == "refuse_execution"
+
+
+def test_allowed_requests_cost_one_guard_call(monkeypatch):
+    calls = []
+    monkeypatch.setattr(guardrails, "_classify_once", lambda m, v="": calls.append(1) or guardrails.GuardDecision(decision="allow", sensitive=False, reason="x"))
+    guardrails.classify_input("What is the T-45 deadline?")
+    assert len(calls) == 1

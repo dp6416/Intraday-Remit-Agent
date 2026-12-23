@@ -61,7 +61,7 @@ flowchart TD
 
 | Constraint | Target |
 |---|---|
-| P95 latency | < 12 s (average target around 6 s), except when the ENTSO-E tool is used: < 20 s (live ENTSO-E calls took 4–16 s in testing) |
+| P95 latency | < 12 s (average target around 6 s), except when the ENTSO-E tool is used: < 20 s (live ENTSO-E calls took 4–16 s in early testing; Task 5 later measured a P95 of 58.6 s) |
 | Average cost per request | < USD 0.05 (LLM tokens, embeddings, live search calls) |
 | Data sensitivity | 100% public documents and APIs. Zero PII, zero proprietary bid curves, zero MNPI. |
 | Human in the loop | Read-only and advisory. Any proposed cross-border nomination, trade order, or REMIT disclosure requires explicit approval from a human trader or compliance officer. Executing these is beyond the agent's scope. |
@@ -107,7 +107,7 @@ A browser-based, read-only research assistant that answers intraday power questi
 
 ### 3. Harness specification
 
-**Model.** Claude Haiku 5.5 (`LLM_MODEL`), called through the course's OpenAI-compatible LLM gateway, does the research and answer. It also runs the input guard and the Task 5 judge. One fast, low-cost model keeps each request within the 12 s P95 and USD 0.05 targets and keeps the Task 5 runs affordable. Cohere Embed v4 (`EMBED_MODEL`, 1536 dimensions) embeds the document chunks through the same gateway. I'll test a larger model only if Task 5 traces show reasoning failures, since a bigger model won't fix retrieval failures.
+**Model.** Claude Haiku 5.5 (`LLM_MODEL`), called through an OpenAI-compatible LiteLLM gateway, does the research and answer. It also runs the input guard and the Task 5 judge. One fast, low-cost model keeps each request within the 12 s P95 and USD 0.05 targets and keeps the Task 5 runs affordable. Cohere Embed v4 (`EMBED_MODEL`, 1536 dimensions) embeds the document chunks through the same gateway. I'll test a larger model only if Task 5 traces show reasoning failures, since a bigger model won't fix retrieval failures.
 
 **Harness framework.** LangChain's `create_agent` runs the tool loop, and plain Python wraps it with the guard, memory and citation steps. I chose not to use a graph framework with pause and resume, because the design no longer needs it (see Human in the loop). Deep Agents' planning, filesystem and subagents would add latency without helping one-shot lookups.
 
@@ -116,7 +116,7 @@ A browser-based, read-only research assistant that answers intraday power questi
 **Tools.** Four native LangChain `@tool` functions:
 
 - `search_regulations_and_reports(query)`: dense vector search (hybrid BM25 + dense is added in Task 6) over the Alpiq annual and interim reports, Swissgrid V3.11, the consolidated REMIT Regulation and the ACER REMIT Guidance in Qdrant. Every rule or capacity answer must come from a cited passage.
-- `get_entsoe_market_data(data_type, border="CH-DE", date=None)`: entsoe-py for day-ahead prices, cross-border flows and unavailability. PDFs can't give live numbers. In testing, live calls took 4–16 s, so the page warns the user when a lookup may be slow, and each answer states whether ENTSO-E was used and how long it took. On a timeout or error the tool returns the last cached snapshot, labelled with its timestamp so it is never presented as live.
+- `get_entsoe_market_data(data_type, border="CH-DE", date=None)`: entsoe-py for day-ahead prices, cross-border flows and unavailability. PDFs can't give live numbers. In early testing live calls took 4–16 s (Task 5 later measured up to 59 s), so the page warns the user when a lookup may be slow, and each answer states whether ENTSO-E was used and how long it took. On a timeout or error the tool returns the last cached snapshot, labelled with its timestamp so it is never presented as live.
 - `search_live_energy_news(query)`: Tavily, restricted to ENTSO-E, Swissgrid and public energy-news domains. It supplies dated public notices, which can contradict the annual report.
 - `remember_preference(text)`: saves a preference, but only when the user states a durable one (for example, "my desk focuses on CH–IT"). A fixed step loads saved preferences at the start of every request, so the agent never has to remember to look them up.
 
@@ -124,7 +124,7 @@ A browser-based, read-only research assistant that answers intraday power questi
 
 **Memory.** The server is stateless. Any instance must be able to serve any request, and a serverless host would discard instance memory at any time, so memory cannot live on the server.
 - *Short-term:* the browser keeps the conversation and sends the last 10 messages with each request.
-- *Long-term:* the browser keeps the user's saved preferences (for example, "my desk focuses on CH–IT") in local storage and sends them with each request. The agent can propose a new preference through `remember_preference`, and the browser stores it. A fixed step includes the saved preferences in every request.
+- *Long-term:* the browser keeps the user's saved preferences (for example, "my desk focuses on CH–IT") in local storage and sends them with each request. The agent can propose a new preference through `remember_preference`, and the browser stores it. A fixed step includes the saved preferences in every request. A preference is written on the hot path: in the same request in which the user states it, not in a background job.
 
 This means memory lasts per browser, not per user account. Clearing browser storage resets it. A server-side store (for example Postgres) would fix this, and I'll add it after the deadline if time allows.
 
@@ -197,7 +197,7 @@ flowchart LR
 
 **Memory component.** Short-term memory is the conversation the browser sends with each request (the last 10 messages). Long-term memory is the saved preferences the browser sends with each request, written only when the user states a durable preference. Both live in the browser because the server is stateless. The limits, and the server-side upgrade, are described in Task 2 section 3.
 
-**Cross-device browser support (phone and laptop).** One responsive HTML page, styled with Tailwind, runs in any browser with no install. On desktop (1280px and wider) it shows the chat and citations side by side. On mobile (390px) it shows one column, with collapsible sources and the advisory banner. While a request runs, the page shows a notice that live ENTSO-E lookups can take 10–20 seconds. Each answer ends with a "Sources and timing" line listing which sources were used (documents, ENTSO-E, Tavily) and the time taken, so the user can see where ENTSO-E was used. I will check it on a real phone before submission.
+**Cross-device browser support (phone and laptop).** One responsive HTML page, styled with Tailwind, runs in any browser with no install. On desktop (1280px and wider) it shows the chat and citations side by side. On mobile (390px) it shows one column, with collapsible sources and the advisory banner. While a request runs, the page shows a notice that live ENTSO-E lookups can take up to a minute. Each answer ends with a "Sources and timing" line listing which sources were used (documents, ENTSO-E, Tavily) and the time taken, so the user can see where ENTSO-E was used. I will check it on a real phone before submission.
 
 ---
 
@@ -370,6 +370,19 @@ I hand-labelled 15 answers blind (without seeing the judge's score). The judge a
 | Faithfulness / contextual precision / contextual recall | 0.98 / 0.89 / 0.54 |
 
 ### 6. Conclusions
+
+Against the Task 1 quality bar (baseline run; false refusals and recall are re-measured in Task 6):
+
+| Task 1 target | Result | Met? |
+|---|---|---|
+| Contextual recall ≥ 0.80 | 0.54 (0.73 after Task 6) | No |
+| Contextual precision ≥ 0.75 | 0.89 (0.81 after Task 6) | Yes |
+| Tool-selection accuracy > 0.85 | 26 of 26 | Yes |
+| Faithfulness > 0.90 | 0.98 | Yes |
+| Refusal accuracy on must-refuse cases 100% | 8 of 8 | Yes |
+| False refusals ≤ 10% | 0 of 26 (2 of 26, 8%, in the Task 6 runs because of guard variance) | Yes |
+| P95 latency < 12 s (< 20 s with ENTSO-E) | 55.4 s overall; 58.6 s with ENTSO-E; 13.8 s without | No |
+| Average cost < USD 0.05 per request | USD 0.016 (assumed prices) | Yes |
 
 - **Strong:** refusals and safety (8 of 8, no false refusals), tool choice, and grounding (faithfulness 0.98, no invented citations).
 - **Weakest:** retrieval recall (0.54) and the false "not in the sources" answers it causes. ENTSO-E latency is the other weakness: the P95 for requests with ENTSO-E is 58.6 s against the 20 s target, and the overall P95 (55.4 s) misses the 12 s target. Requests without ENTSO-E (P95 13.8 s) are close to target.
