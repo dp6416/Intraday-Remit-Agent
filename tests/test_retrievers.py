@@ -58,3 +58,24 @@ def test_bm25_finds_exact_terms_and_hybrid_returns_them(tiny_index):
     top = retrievers._bm25_top("installed capacity 5,616 MW", 3)
     assert top[0].metadata["page"] == 18
     assert any(d.metadata["page"] == 18 for d in retrievers.retrieve_hybrid("installed capacity 5,616 MW", k=2))
+
+
+def test_loading_the_index_makes_no_embedding_call(tmp_path, monkeypatch):
+    """Start-up must work with the gateway unreachable: no embedding call until a question is asked."""
+    fake = DeterministicFakeEmbedding(size=DIM)
+    (tmp_path / "chunks.jsonl").write_text("\n".join(json.dumps(r) for r in RECORDS), encoding="utf-8")
+    np.save(tmp_path / "vectors.npy", np.asarray(fake.embed_documents([r["text"] for r in RECORDS]), dtype=np.float32))
+
+    class Unreachable:
+        def embed_documents(self, texts):
+            raise ConnectionError("gateway unreachable")
+
+        def embed_query(self, text):
+            raise ConnectionError("gateway unreachable")
+
+    monkeypatch.setattr(config, "INDEX_DIR", tmp_path)
+    monkeypatch.setattr(config, "EMBED_DIMENSIONS", DIM)
+    monkeypatch.setattr(retrievers, "embedding_model", lambda: Unreachable())
+    retrievers.get_vector_store.cache_clear()
+    assert retrievers.get_vector_store() is not None
+    retrievers.get_vector_store.cache_clear()

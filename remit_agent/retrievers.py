@@ -60,6 +60,8 @@ def get_vector_store() -> QdrantVectorStore:
         client=client,
         collection_name=config.COLLECTION_NAME,
         embedding=embedding_model(),   # only used to embed the user's question at query time
+        validate_embeddings=False,         # the default makes one embedding call at start-up, which fails or hangs when the
+        validate_collection_config=False,  # gateway is unreachable; the index was built with the same model and size
     )
 
 
