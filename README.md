@@ -239,7 +239,7 @@ The application pairs a static, indexed public corpus (for rules, asset facts, a
 
 ## Task 4: 🏗️ Build — End-to-End Agentic Prototype
 
-**Status.** The agent runs end to end on a local machine: browser page, FastAPI, guard, agent with four tools, citation gate. It is not publicly deployed. The model gateway is a LiteLLM proxy reachable only from the company network, so the demo is a recorded video (Task 7).
+**Status.** The agent runs end to end on a local machine: browser page, FastAPI, guard, agent with four tools, citation gate. **Public URL:** https://intraday-remit-agent-6oup.vercel.app (Vercel, FastAPI serving the page). The page loads on a phone and a laptop, but it cannot answer questions: the model gateway is a LiteLLM proxy reachable only from the company network, so the public page shows a message saying so. The working demo is a recorded video (Task 7), and the app runs fully when started locally on the company network.
 
 ### Quick start (about 10 minutes)
 
@@ -283,12 +283,12 @@ One representative request ("Gösgen restart: what do the REMIT rules say about 
 
 ### Known limitations
 
-- **Local only.** The gateway is reachable from the company network only, and its keys expire daily.
+- **Answers need the company network.** The public page loads, but the model gateway is reachable from the company network only (and its keys expire daily), so questions work only when the app runs locally.
 - **Slow with live data.** The hybrid request above took 70 s, well above the 20 s target for ENTSO-E requests. Most of it is ENTSO-E and several model rounds. Task 5 reports the real P95 separately for requests with and without ENTSO-E.
 - **Memory is per browser.** Clearing browser storage resets history and preferences. Saved preferences are not authentication.
 - **ENTSO-E cache is per process** (10 minutes), not shared across workers.
 - **Rate limiting is best effort.** Requests are capped at 1000 characters and 10 history messages.
-- **News is unrestricted.** `TAVILY_DOMAINS` is empty, so Tavily searches all news domains, not a trusted list.
+- **News is limited to a trusted list.** `TAVILY_DOMAINS` in `config.py` restricts Tavily to ENTSO-E, Swissgrid, ACER, Alpiq and energy-news sites such as Montel, Argus and ICIS. The Task 5 and Task 6 runs were made before the list was set, with news unrestricted, so their news answers may differ from today's.
 - **Capacity table is hand-typed.** Alpiq's capacity figures (printed p.18) come from a table typed by hand because the PDF layout does not extract cleanly.
 
 ## Task 5: 📊 Evaluate — Error Analysis & Evals
