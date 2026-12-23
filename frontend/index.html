@@ -143,7 +143,8 @@
     }
 
     function showError(message) { errorEl.textContent = message; errorEl.classList.remove("hidden"); }
-    function friendlyError(status) {
+    function friendlyError(status, detail) {
+      if (status === 503 && detail) return detail;
       if (status === 422) return "Your message or the conversation was rejected (too long or invalid). Start a new conversation or shorten the message.";
       if (status === 429) return "The service is busy. Please wait a moment and try again.";
       if (status === 503) return "The agent is not ready yet. Please try again in a minute.";
@@ -172,7 +173,12 @@
           body: JSON.stringify({ message, history, preferences }),
           signal: controller.signal
         });
-        if (!res.ok) { showError(friendlyError(res.status)); return; }
+        if (!res.ok) {
+          let detail = "";
+          try { detail = (await res.json()).detail || ""; } catch { /* no JSON body */ }
+          showError(friendlyError(res.status, detail));
+          return;
+        }
         const data = await res.json();
         const badges = [];
         if (data.refused) badges.push(["Refused", "bg-red-100 text-red-800"]);

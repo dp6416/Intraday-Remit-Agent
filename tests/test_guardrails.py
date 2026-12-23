@@ -64,3 +64,14 @@ def test_allowed_requests_cost_one_guard_call(monkeypatch):
     monkeypatch.setattr(guardrails, "_classify_once", lambda m, v="": calls.append(1) or guardrails.GuardDecision(decision="allow", sensitive=False, reason="x"))
     guardrails.classify_input("What is the T-45 deadline?")
     assert len(calls) == 1
+
+
+def test_chat_says_so_when_the_gateway_is_unreachable(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from remit_agent import api
+
+    monkeypatch.setattr(api, "get_agent", lambda: object())
+    monkeypatch.setattr(api, "_gateway_reachable", lambda: False)
+    response = TestClient(api.app).post("/chat", json={"message": "hey", "history": [], "preferences": []})
+    assert response.status_code == 503 and "company network" in response.json()["detail"]

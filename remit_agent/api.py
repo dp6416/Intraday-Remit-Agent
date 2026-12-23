@@ -4,6 +4,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
@@ -21,6 +22,24 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001 - start anyway so /health can report the reason
         print(f"[remit_agent] warm-up failed: {type(exc).__name__}", file=sys.stderr)
     yield
+
+
+_gateway_cache: tuple[float, bool] = (0.0, True)
+
+
+def _gateway_reachable() -> bool:
+    """Quick check that the model gateway answers at all (any HTTP status counts). The result is cached for 30 s."""
+    global _gateway_cache
+    checked_at, ok = _gateway_cache
+    if checked_at and time.monotonic() - checked_at < 30:
+        return ok
+    try:
+        httpx.get(config.LLM_API_BASE, timeout=config.GATEWAY_CHECK_TIMEOUT_S)
+        ok = True
+    except Exception:  # noqa: BLE001 - any failure to connect means the gateway is not reachable from here
+        ok = False
+    _gateway_cache = (time.monotonic(), ok)
+    return ok
 
 
 app = FastAPI(title="Intraday REMIT Agent", version="0.1.0", lifespan=lifespan)
@@ -59,6 +78,12 @@ def chat(request: ChatRequest) -> ChatResponse:
     except Exception as exc:
         print(f"[remit_agent] agent not ready: {type(exc).__name__}", file=sys.stderr)
         raise HTTPException(status_code=503, detail="The agent is not ready. Check /health.") from exc
+    if not _gateway_reachable():
+        raise HTTPException(
+            status_code=503,
+            detail="The model gateway is not reachable from this deployment. It is only available on the company network, "
+                   "so this public page cannot answer questions. Run the app locally or watch the demo video.",
+        )
     try:
         result = answer(request.message, [m.model_dump() for m in request.history], request.preferences)
     except Exception as exc:

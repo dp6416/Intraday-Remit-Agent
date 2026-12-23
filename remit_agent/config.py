@@ -32,6 +32,7 @@ ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN")  # optional: the ENTSO-E t
 
 # --- Tunables (starting points, set your own and log them in DECISIONS.md) ---
 TOP_K = 4
+GATEWAY_CHECK_TIMEOUT_S = 3   # how long /chat waits to see whether the model gateway answers at all
 RETRIEVAL_MODE = os.environ.get("RETRIEVAL_MODE", "hybrid")   # "dense" (Task 5 baseline) or "hybrid" (BM25 + dense, Task 6)
 HYBRID_CANDIDATES = 20   # candidates taken from each ranker before fusion
 RRF_K = 60               # reciprocal rank fusion constant
