@@ -43,3 +43,4 @@ Page numbers are **printed** page numbers (what a reader sees), not PDF page num
 - **Tunables now in `config.py`:** `MAX_TOOL_CHARS` 8000, `ENTSOE_TIMEOUT_S` 30, `LLM_TIMEOUT_S` 25, `LLM_MAX_RETRIES` 1, `MAX_MESSAGE_CHARS` 1000.
 - **Guard prompt:** the injection category is described abstractly, because the gateway rejected the earlier prompt that quoted an injection example (all 12 checks returned `guard_unavailable`). After the change `check_guard` passes 12/12.
 - **Measured latency:** one hybrid question with live ENTSO-E took 70 s, above the 20 s target. Reported in Task 5.
+- **Task 6 (22 Dec):** `RETRIEVAL_MODE` defaults to `hybrid` (BM25 + dense, RRF k=60, 20 candidates each) and `HARNESS_V2` to `1` (exact `[doc, p.N]` tags in the prompt, gate reads extended tags). Set `RETRIEVAL_MODE=dense HARNESS_V2=0` to reproduce the Task 5 baseline. Open issue: the guard is non-deterministic at temperature 1 on borderline messages.
