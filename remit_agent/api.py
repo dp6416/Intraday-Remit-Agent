@@ -9,7 +9,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from remit_agent import config
-from remit_agent.models import embedding_model
 from remit_agent.pipeline import answer, get_agent
 from remit_agent.schemas import ChatRequest, ChatResponse
 
@@ -52,22 +51,6 @@ def health() -> dict:
     except Exception as exc:  # noqa: BLE001 - report the reason instead of failing
         return {"status": "ok", "agent_ready": False, "startup_error": f"{type(exc).__name__}: {exc}"}
     return {"status": "ok", "agent_ready": True, "startup_error": None}
-
-
-@app.get("/health/deep")
-def health_deep() -> dict:
-    """Diagnostic: one tiny embedding call to the gateway. Delete before the final submission."""
-    started = time.perf_counter()
-    try:
-        embedding_model().embed_query("ping")
-        return {"gateway": "ok", "elapsed_s": round(time.perf_counter() - started, 2)}
-    except Exception as exc:  # noqa: BLE001 - report the type only, never the message (it can contain URLs)
-        return {
-            "gateway": "error",
-            "type": type(exc).__name__,
-            "status": getattr(exc, "status_code", None),
-            "elapsed_s": round(time.perf_counter() - started, 2),
-        }
 
 
 @app.post("/chat", response_model=ChatResponse)
