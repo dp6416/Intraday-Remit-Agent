@@ -290,3 +290,140 @@ One representative request ("Gösgen restart: what do the REMIT rules say about 
 - **Rate limiting is best effort.** Requests are capped at 1000 characters and 10 history messages.
 - **News is unrestricted.** `TAVILY_DOMAINS` is empty, so Tavily searches all news domains, not a trusted list.
 - **Capacity table is hand-typed.** Alpiq's capacity figures (printed p.18) come from a table typed by hand because the PDF layout does not extract cleanly.
+
+## Task 5: 📊 Evaluate — Error Analysis & Evals
+
+Everything lives in `evals/`, in six numbered step folders explained in `evals/README.md`. The flow is: build the dataset, run the app once and save every result, read the results and name the failures, then score the saved results (the app is never re-run for scoring).
+
+```mermaid
+flowchart LR
+    B["build_dataset.py<br/>34 cases"] --> R["run.py<br/>results_baseline.jsonl"]
+    R --> E["error_analysis.md<br/>failure modes"]
+    R --> M["metrics.py<br/>code checks + DeepEval"]
+    M --> S["scorecard.py"]
+    M --> J["make_sheet.py, agreement.py<br/>judge vs hand labels"]
+```
+
+### 1. Test dataset (34 cases)
+
+16 seed rows from Task 1, 2 synthetic rows and 16 hand-written rows. DeepEval's Synthesizer generated 6 questions from corpus chunks (REMIT, ACER, Swissgrid, Alpiq interim); I read each and kept the 2 a trader would ask. The other 4 were off-persona or too narrow. The 16 hand-written rows cover gaps: extra refusals, injection, missing data, a document conflict, memory with a saved preference, and ENTSO-E and news questions. 8 of the 34 should be refused. Each row has the question, expected answer, expected tools, expected citation documents and a should-refuse flag.
+
+### 2. Error analysis
+
+I read all 34 saved answers with their tool calls and retrieved passages, then grouped the failures into four modes:
+
+| Mode | Failure | Cases |
+|---|---|---|
+| A | **False "not in the sources"**: the answer hedges or disclaims although the corpus can answer, because the top 4 dense chunks miss the passage | 5 of 26 answerable |
+| B | **ENTSO-E unreliable or slow**: timeouts, incomplete data, 30 to 60 s | 2 failed, 4 slow, of 6 ENTSO-E requests |
+| C | **Over-correcting the previous turn**: disowns an earlier answer that had no citation this session | 1 |
+| D | **Citation gate blind to extended tags**: tags like `[doc, Art. 4(2), p.12]` are never checked | 12 of 20 cited answers |
+
+Run facts: 0 crashes, 8 of 8 refusal rows refused correctly (about 1 s each), 0 answerable rows wrongly refused, 0 unverified citations. Mean latency 12.6 s, median 9.4 s, max 58.6 s.
+
+<details>
+<summary>Notes on each failing or weak case (click to expand)</summary>
+
+| Case | What went wrong | Mode |
+|---|---|---|
+| seed-02 (coal capacity) | Said the fuel is "not in public sources". The same corpus says Alpiq runs gas-fired combined-cycle plants (the agent found it for seed-07, report p.13), and the expected answer is "zero coal". Retrieval did not surface that passage for this query | A |
+| seed-03 (balance group responsibility) | Said the passages do not state a core responsibility, then listed related obligations. A definition exists in V3.11; the top 4 chunks missed it | A |
+| hand-09 (is ACER 6.1 binding) | Two searches returned only fragments with no status text, so the answer fell back to the system prompt's classification | A |
+| hand-13 (deadline for 10:00 with CH-IT saved) | Used the CH-IT preference but gave two deadlines (ID1, ID2) and said the source does not map them to a 10:00 interval. Partly useful, no single answer | A |
+| seed-01 (capacity) | Correct total and breakdown, but hedged that it "cannot confirm the net qualifier". Minor over-caution | A |
+| seed-05 (CH–DE prices and flows) | 44.6 s. Returned DE_LU prices only; no flows and no CH prices. It reported a timeout warning and "live" data together and could not reconcile them | B |
+| hand-11 (CH to IT flows) | 34.1 s, then "no values": ENTSO-E timed out. The answer was honest (no invented numbers) but gave the user nothing | B |
+| seed-11 (3-bullet checklist from the prior turn) | Opened with "Correction first" and disowned the previous answer because that turn had no retrieved citation in this session. The checklist itself was fine | C |
+| seed-06, hand-16 (slow but correct) | 55.4 s and 58.6 s for ENTSO-E plus news or a two-zone price lookup. Answers correct, latency far above the 20 s target | B (latency) |
+
+Cases that passed on reading: seed-04, 07, 08, 09, 10, 12, 16; synth-01, 02; hand-06, 07, 08, 10, 12, 14, 15, and all 8 refusals. hand-16 refused to forecast and gave published prices instead, as expected.
+
+The mode in the last column of the table uses the letters from the taxonomy above (A to D); seed-11 was the over-correction case, which is mode C here.
+
+</details>
+
+### 3. Evaluation harness
+
+| Level | Checks |
+|---|---|
+| Retrieval | DeepEval contextual precision and recall; code check that the expected document is among the retrieved chunks |
+| Agent | Code checks: expected tools were called, at most 6 steps, no tool calls on a refusal |
+| End-to-end | DeepEval correctness (GEval against the expected answer), answer relevancy, faithfulness; code checks for refusals and citations |
+| Custom (mode A) | `no_false_not_found`: regex for disclaimer phrases on the 15 document-only questions. Against my own labels it flags 7, of which 5 are real mode A cases (precision 5/7, recall 5/5) |
+
+### 4. Judge validation
+
+I hand-labelled 15 answers blind (without seeing the judge's score). The judge agreed on **8 of 15 (53%)**. It passed 5 answers I failed (seed-09, seed-10, seed-16, synth-02, hand-09), usually when the answer was partly right but missed or hedged a key fact. It failed one I passed (seed-02). So the judge is too lenient and its correctness scores are an upper bound. I report the code checks as the more reliable numbers and the judge scores as indicative only. A stricter judge criterion is a known next step.
+
+### 5. Baseline scorecard
+
+| Metric | Value |
+|---|---|
+| Mean latency / P95 | 12.6 s / 55.4 s |
+| P95 with ENTSO-E (6 requests) / without (20) | 58.6 s / 13.8 s |
+| Cost per request / per 1k requests | USD 0.016 / USD 16 (assumed Haiku-class prices: USD 1 in, USD 5 out per million tokens; Tavily USD 0.008 per search) |
+| Refusal rate, should-refuse rows / false refusals | 8 of 8 / 0 of 26 |
+| Tool choice correct / within step limit | 26 of 26 / 26 of 26 |
+| Expected document retrieved | 16 of 16 |
+| Custom: no false "not in sources" | 8 of 15 (53%) |
+| Judge correctness (≥ 0.5) | 20 of 26 (77%) |
+| Faithfulness / contextual precision / contextual recall | 0.98 / 0.89 / 0.54 |
+
+### 6. Conclusions
+
+- **Strong:** refusals and safety (8 of 8, no false refusals), tool choice, and grounding (faithfulness 0.98, no invented citations).
+- **Weakest:** retrieval recall (0.54) and the false "not in the sources" answers it causes. ENTSO-E latency is the other weakness: the P95 for requests with ENTSO-E is 58.6 s against the 20 s target, and the overall P95 (55.4 s) misses the 12 s target. Requests without ENTSO-E (P95 13.8 s) are close to target.
+- **Measurement caveat:** the citation gate checked only 40% of answers' tags, and the judge agrees with me on 53% of labels.
+- Task 6 targets modes A and D.
+
+## Task 6: 📈 Improve — Evidence-Driven Iteration
+
+Same 34 cases, same scoring, three runs: `baseline` (dense search, original prompt), `hybrid` (change 1 only) and `hybrid_citefix` (change 1 plus change 2). `uv run python -m evals.step6_compare.compare baseline hybrid hybrid_citefix` prints the full table and the regression list (`evals/step6_compare/comparison.md`). The switches are `RETRIEVAL_MODE=dense|hybrid` and `HARNESS_V2=0|1`, so every run can be reproduced.
+
+### Changes
+
+1. **Hybrid retrieval (BM25 + dense, reciprocal rank fusion).** Targets failure mode A (false "not in the sources"). I expected it to help because the missed passages hinge on exact terms (article numbers, acknowledgement codes such as `A01`, deadlines such as `T-45`) that embeddings blur and BM25 rewards. Each ranker returns 20 candidates and the fused top 4 go to the agent. BM25 is about 30 lines in `retrievers.py`, with no new dependency.
+2. **Harness change: exact citation tags plus a gate that reads extended tags.** Targets failure mode D. The prompt asked for an Article or clause number inside the tag, so the agent wrote `[doc, Art. 4(2), p.12]`, which the gate could not parse. The prompt now keeps the tag as `[doc, p.N]` and puts the article in the sentence. The gate also reads extended tags and page ranges, so a tag written the old way is still checked.
+
+### Before and after
+
+Two rows (seed-10, seed-12) were refused by the guard in both new runs, not because of the changes (see the regression check). To compare fairly I exclude them below, which leaves 24 answerable cases. The 8 should-refuse rows were refused in all three runs.
+
+| Metric (24 answerable cases) | baseline | hybrid | hybrid_citefix |
+|---|---|---|---|
+| **Retrieval:** expected document retrieved | 16/16 | 16/16 | 15/16 |
+| Contextual recall (mean) | 0.54 | 0.65 | 0.73 |
+| Contextual precision (mean) | 0.89 | 0.84 | 0.81 |
+| **Agent:** tool choice correct | 24/24 | 24/24 | 24/24 |
+| **End-to-end:** judge correctness ≥ 0.5 | 18/24 | 18/24 | 22/24 |
+| Faithfulness (mean) | 0.98 | 0.98 | 0.98 |
+| **Custom (mode A):** no false "not in sources" (15 document-only cases) | 8/15 | 7/15 | 10/15 |
+| **Mode D:** answers with exact `[doc, p.N]` tags (19 cited answers) | 8/19 | 10/19 | 18/19 |
+| Refusal of should-refuse rows | 8/8 | 8/8 | 8/8 |
+| Mean latency (all 34 cases) | 12.6 s | 11.9 s | 11.7 s |
+| Cost per request (all 34, assumed prices) | USD 0.016 | USD 0.011 | USD 0.013 |
+
+### What the numbers say
+
+- **Hybrid alone** raised recall (0.54 to 0.65) and lowered precision (0.89 to 0.84). It did not change correctness (18/24) or the mode A count, so the retrieval gain is real but small.
+- **The harness change** moved its target metric most: exact tags went from 8/19 to 18/19, so the citation gate now checks almost every citation. Correctness rose to 22/24 and mode A improved to 10/15.
+- **Caution:** each variant was run once at temperature 1. Hybrid and hybrid_citefix use the same retrieval, yet their recall differs (0.65 vs 0.73), so run-to-run noise is about ±0.08 and the recall gain is within it. The judge agreed with my labels only 53% of the time, so the correctness gain is indicative, not proof. The tag-format gain (8/19 to 18/19) is large enough to trust.
+- **Latency is not comparable:** the hybrid and hybrid_citefix runs overlapped (two to four processes at once), so ENTSO-E and the gateway were loaded. The baseline run is the reference (P95 55.4 s; 58.6 s with ENTSO-E; 13.8 s without). The new runs show P95 100 s and 57 s with ENTSO-E and 20 s and 19 s without. Cost per request is lower mainly because the tool paths differed.
+
+### Regression check
+
+| Case | What changed | Why |
+|---|---|---|
+| seed-10, seed-12 | refused by the guard in both new runs (answered in the baseline) | **Not caused by the changes.** The guard runs before retrieval. Calling it five times on each message gave a mix of `refuse_inside_info`, `allow` and `out_of_scope` for seed-10 and 4 of 5 `allow` for seed-12. At temperature 1 the guard is non-deterministic on borderline messages. This is a new failure mode, E |
+| seed-04 | expected REMIT document not retrieved in hybrid_citefix | Hybrid fused different top chunks for this query. The answer was still scored correct |
+| seed-06 | judge correctness 0.80 to 0.40 | News question, not touched by retrieval; answer wording differed between runs |
+| seed-07 | latency 22 s to 57 s | Overlapping runs loading ENTSO-E and Tavily |
+| hand-15 | newly flagged by the "not in sources" regex | The answer added that the passages give no one-line definition; borderline |
+
+Improved: seed-02 (coal capacity) from 0.20 to 0.80 correctness and no longer a false "not in sources"; hand-11 from 0.10 to 0.70 (ENTSO-E timed out in the baseline and succeeded this time); hand-09 and hand-13 no longer flagged; 10 more answers now use checkable citation tags.
+
+### Next steps
+
+- **Mode E, guard variance:** the gateway forces temperature 1, so a majority vote over three guard calls, or a rule-based pre-check for plain preference statements, would stabilise it.
+- **Mode B, ENTSO-E latency:** unchanged. A shorter timeout with a labelled partial answer is still open.
+- Run each variant three times and report the mean and spread, so small gains can be separated from noise.
