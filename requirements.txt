@@ -35,8 +35,10 @@ cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
 charset-normalizer==3.5.3
     # via requests
-click==8.5.1
+click==8.3.3
     # via uvicorn
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via click
 cryptography==51.0.1
     # via intraday-remit-agent
 distro==1.9.0

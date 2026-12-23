@@ -1,6 +1,9 @@
 """Loads the prebuilt index into an in-memory Qdrant and retrieves the top chunks for a query."""
 
 import json
+import math
+import re
+from collections import Counter
 from functools import lru_cache
 
 import numpy as np
@@ -60,8 +63,58 @@ def get_vector_store() -> QdrantVectorStore:
     )
 
 
+_TOKEN_RE = re.compile(r"\w+")
+
+
+def _tokens(text: str) -> list[str]:
+    return _TOKEN_RE.findall(text.lower())
+
+
+@lru_cache(maxsize=1)
+def _bm25_index() -> tuple[list[dict], list[Counter], list[int], dict[str, int], float]:
+    """Tokenise every chunk once: records, term counts, lengths, document frequency, average length."""
+    lines = (config.INDEX_DIR / "chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    records = [json.loads(line) for line in lines if line.strip()]
+    counts = [Counter(_tokens(r["text"])) for r in records]
+    lengths = [sum(c.values()) for c in counts]
+    df: Counter = Counter()
+    for c in counts:
+        df.update(c.keys())
+    return records, counts, lengths, dict(df), sum(lengths) / len(lengths)
+
+
+def _bm25_top(query: str, n: int, k1: float = 1.5, b: float = 0.75) -> list[Document]:
+    """Keyword ranking (BM25): rewards exact terms such as article numbers, 'A01' or 'T-45' that embeddings blur."""
+    records, counts, lengths, df, avg_len = _bm25_index()
+    terms = set(_tokens(query))
+    scores = []
+    for i, c in enumerate(counts):
+        s = 0.0
+        for t in terms:
+            if t in c:
+                idf = math.log(1 + (len(records) - df[t] + 0.5) / (df[t] + 0.5))
+                s += idf * c[t] * (k1 + 1) / (c[t] + k1 * (1 - b + b * lengths[i] / avg_len))
+        scores.append(s)
+    top = sorted(range(len(records)), key=lambda i: scores[i], reverse=True)[:n]
+    return [Document(page_content=records[i]["text"], metadata=records[i]["metadata"]) for i in top if scores[i] > 0]
+
+
+def retrieve_hybrid(query: str, k: int = config.TOP_K) -> list[Document]:
+    """Fuse the dense ranking and the BM25 ranking with reciprocal rank fusion."""
+    rankings = [get_vector_store().similarity_search(query, k=config.HYBRID_CANDIDATES), _bm25_top(query, config.HYBRID_CANDIDATES)]
+    fused: dict[str, float] = {}
+    docs: dict[str, Document] = {}
+    for ranking in rankings:
+        for rank, doc in enumerate(ranking):
+            fused[doc.page_content] = fused.get(doc.page_content, 0.0) + 1.0 / (config.RRF_K + rank + 1)
+            docs[doc.page_content] = doc
+    return [docs[key] for key in sorted(fused, key=fused.get, reverse=True)[:k]]
+
+
 def retrieve(query: str, k: int = config.TOP_K) -> list[Document]:
-    """Dense similarity search: return the top-k chunks, with their metadata, for the query."""
+    """Return the top-k chunks for the query, dense only or hybrid depending on config.RETRIEVAL_MODE."""
+    if config.RETRIEVAL_MODE == "hybrid":
+        return retrieve_hybrid(query, k)
     return get_vector_store().similarity_search(query, k=k)
 
 

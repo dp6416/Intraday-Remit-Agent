@@ -24,6 +24,8 @@ from remit_agent.tools import (
 
 TOOLS = [search_regulations_and_reports, get_entsoe_market_data, search_live_energy_news, remember_preference]
 CITATION_RE = re.compile(r"\[([a-z0-9_]+),\s*p\.(\d+)\]")
+TAG_RE = re.compile(r"\[([a-z0-9_]+),([^\]]*)\]")   # any [doc_source, ...] tag, including extended forms
+PAGE_RE = re.compile(r"p\.\s*(\d+)(?:\s*[–-]\s*(\d+))?")   # p.9, p.4-5 or p.4 to p.5 with an en dash
 
 
 @dataclass
@@ -51,13 +53,24 @@ def extract_citations(text: str) -> set[tuple[str, int]]:
     return {(doc, int(page)) for doc, page in CITATION_RE.findall(text)}
 
 
+def extract_answer_citations(text: str) -> set[tuple[str, int]]:
+    """Like extract_citations, but also reads extended tags such as [doc, Art. 4(2), p.12] and [doc, p.9; p.5]."""
+    found = set()
+    for doc, rest in TAG_RE.findall(text):
+        for start, end in PAGE_RE.findall(rest):
+            first = int(start)
+            last = int(end) if end else first
+            found |= {(doc, page) for page in range(first, min(last, first + 10) + 1)}
+    return found
+
+
 @traceable(name="citation_gate")
 def verify_citations(answer_text: str, tool_outputs: list[str]) -> list[str]:
     """Citations in the answer that do not appear in any tool output (possible invented sources)."""
     available: set[tuple[str, int]] = set()
     for output in tool_outputs:
         available |= extract_citations(output)
-    return sorted(f"[{doc}, p.{page}]" for doc, page in extract_citations(answer_text) - available)
+    return sorted(f"[{doc}, p.{page}]" for doc, page in (extract_answer_citations(answer_text) if config.HARNESS_V2 else extract_citations(answer_text)) - available)
 
 
 def _text(content) -> str:
@@ -101,7 +114,7 @@ def answer(message: str, history: list[dict] | None = None, preferences: list[st
     messages = [*history, {"role": "user", "content": f"{prefix}\n\n{message}"}]
 
     try:
-        result = get_agent().invoke({"messages": messages}, config={"recursion_limit": 2 * config.MAX_AGENT_STEPS + 1})
+        result = get_agent().invoke({"messages": messages}, config={"recursion_limit": 2 * config.MAX_AGENT_STEPS + 1}) #agent invoked
     except GraphRecursionError:
         text = "I could not finish within the step limit. Please ask a narrower question."
         return AnswerResult(answer=text, sensitive=guard.sensitive, elapsed_s=round(time.perf_counter() - started, 3))

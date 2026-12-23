@@ -27,10 +27,15 @@ TAVILY_API_KEY = _require("TAVILY_API_KEY")
 
 # --- Optional: defaults to the main model ---
 GUARD_MODEL = os.environ.get("GUARD_MODEL", LLM_MODEL)
+JUDGE_MODEL = os.environ.get("JUDGE_MODEL", LLM_MODEL)   # eval judge (Task 5); set a different model to avoid self-preference
 ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN")  # optional: the ENTSO-E tool reports "not configured" if None
 
 # --- Tunables (starting points, set your own and log them in DECISIONS.md) ---
 TOP_K = 4
+RETRIEVAL_MODE = os.environ.get("RETRIEVAL_MODE", "hybrid")   # "dense" (Task 5 baseline) or "hybrid" (BM25 + dense, Task 6)
+HYBRID_CANDIDATES = 20   # candidates taken from each ranker before fusion
+RRF_K = 60               # reciprocal rank fusion constant
+HARNESS_V2 = os.environ.get("HARNESS_V2", "1") == "1"   # Task 6: exact citation tags in the prompt, gate reads extended tags
 MAX_HISTORY_MESSAGES = 10
 MAX_AGENT_STEPS = 6
 

@@ -28,8 +28,10 @@ def tiny_index(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "EMBED_DIMENSIONS", DIM)
     monkeypatch.setattr(retrievers, "embedding_model", lambda: fake)
     retrievers.get_vector_store.cache_clear()
+    retrievers._bm25_index.cache_clear()
     yield
     retrievers.get_vector_store.cache_clear()
+    retrievers._bm25_index.cache_clear()
 
 
 def test_retrieve_returns_documents_with_metadata(tiny_index):
@@ -50,3 +52,9 @@ def test_missing_index_gives_a_clear_error(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError, match="build_index"):
         retrievers.get_vector_store()
     retrievers.get_vector_store.cache_clear()
+
+
+def test_bm25_finds_exact_terms_and_hybrid_returns_them(tiny_index):
+    top = retrievers._bm25_top("installed capacity 5,616 MW", 3)
+    assert top[0].metadata["page"] == 18
+    assert any(d.metadata["page"] == 18 for d in retrievers.retrieve_hybrid("installed capacity 5,616 MW", k=2))

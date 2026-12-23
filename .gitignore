@@ -155,6 +155,17 @@ Presentation/
 *.txt.bak
 PLAN.md
 *DETAILED_PLAN*
+*DECISIONS*
 /docs/*
 !/docs/assets/
+*image*
+*uv.lock.bak*
 
+
+# =============================================================================
+# Local-only notes: the submission keeps README.md and AGENTS.md only
+# =============================================================================
+DECISIONS.md
+TASK.md
+evals/**/*.md
+*.bak

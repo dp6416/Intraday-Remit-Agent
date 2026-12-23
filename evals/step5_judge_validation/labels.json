@@ -1,0 +1,17 @@
+{
+ "seed-02": "pass",
+ "seed-03": "fail",
+ "seed-11": "fail",
+ "hand-10": "fail",
+ "hand-11": "fail",
+ "hand-13": "fail",
+ "seed-01": "pass",
+ "seed-04": "pass",
+ "seed-09": "fail",
+ "seed-10": "fail",
+ "seed-16": "fail",
+ "synth-02": "fail",
+ "hand-07": "pass",
+ "hand-09": "fail",
+ "hand-14": "fail"
+}

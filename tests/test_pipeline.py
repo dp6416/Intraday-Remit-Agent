@@ -37,3 +37,13 @@ def test_every_refusal_decision_has_a_message():
     refusals = {"refuse_execution", "refuse_inside_info", "refuse_injection", "out_of_scope", "guard_unavailable"}
     assert refusals <= set(REFUSALS)
     assert GuardDecision(decision="allow", sensitive=False, reason="ok").decision == "allow"
+
+
+def test_extract_answer_citations_reads_extended_tags():
+    from remit_agent.pipeline import extract_answer_citations
+
+    text = "A [remit_reg_consolidated_2024, Art. 4(2), p.12] and B [swissgrid_bg_v3_11, p.9; p.5] and C [alpiq_interim_2026, p.1, p.4–5]."
+    assert extract_answer_citations(text) == {
+        ("remit_reg_consolidated_2024", 12), ("swissgrid_bg_v3_11", 9), ("swissgrid_bg_v3_11", 5),
+        ("alpiq_interim_2026", 1), ("alpiq_interim_2026", 4), ("alpiq_interim_2026", 5),
+    }

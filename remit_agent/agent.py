@@ -42,6 +42,14 @@ SYSTEM_PROMPT = """You are the Intraday Power Dispatch & REMIT Compliance Copilo
 - ENTSO-E results are tagged live, cached or stale. Always repeat that tag and its timestamp.
 """
 
+if config.HARNESS_V2:   # Task 6: keep the tag exactly [doc_source, p.N] so the citation gate can check every one
+    SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
+        "(also include the Article number for REMIT and section/clause number for Swissgrid when available).",
+        "written exactly like that, one page per tag, for example `[swissgrid_bg_v3_11, p.22]`. "
+        "Never put an article, clause or table name inside the tag; write the Article or clause number in the sentence instead.",
+    )
+
+
 def build_agent(tools: list, checkpointer=None, *, now: datetime | None = None):
     current_dt = (now or datetime.now(DEFAULT_TZ)).astimezone(DEFAULT_TZ)
     today = current_dt.strftime("%A, %Y-%m-%d (%Z)")

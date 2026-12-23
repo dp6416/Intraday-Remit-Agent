@@ -1,0 +1,38 @@
+[
+ {
+  "question": "Agency must inform national authority before exercising powers; can authority object if same facts investigated?",
+  "expected_answer": "Yes. The Agency must inform the national regulatory authority and other authorities concerned in sufficient time before exercising its powers. The national authority can object if it has formally opened or is conducting an investigation on the same facts, or if it has already investigated the same facts and determined the existence or absence of a breach. The objection must be given within three months of being informed. If the national authority objects, the Agency cannot exercise its powers there, though it may proceed in other jurisdictions that have not objected.",
+  "doc_source": "remit_reg_consolidated_2024",
+  "page": 24
+ },
+ {
+  "question": "Under what conditions may a market participant lawfully defer public disclosure of inside info under REMIT Art. 4(2)?",
+  "expected_answer": "Under REMIT Article 4(2), a market participant may defer public disclosure of inside information only if all of the following apply: the delay is under its own responsibility and is needed to avoid prejudicing its legitimate interests; the omission is not likely to mislead the public; the participant can ensure the information remains confidential; and it does not make trading decisions in wholesale energy products based on that information. The participant must then, without delay, provide the information and a justification for the delay to the Agency and the relevant national regulatory authority.",
+  "doc_source": "remit_reg_consolidated_2024",
+  "page": 12
+ },
+ {
+  "question": "Imagine a schedule message receives code A01 instead of A02. What does this mean for the message's formal validation status?",
+  "expected_answer": "A01 means the schedule message is formally fully accepted, so it passed formal validation. Receiving A01 instead of A02 means it was not fully rejected; A02 would indicate full rejection.",
+  "doc_source": "swissgrid_bg_v3_11",
+  "page": 40
+ },
+ {
+  "question": "Identify the BT and CAI assigned to the Day-Ahead CONS forecast in the border table.",
+  "expected_answer": "For the Day-Ahead CONS (consumption) forecast, the Business Type is A04 (Consumption) and the Capacity Agreement Identification is None.",
+  "doc_source": "swissgrid_bg_v3_11",
+  "page": 7
+ },
+ {
+  "question": "Per Dir. (EU) 2019/944 Art. 2(38), define 'producer', including whether legal persons qualify?",
+  "expected_answer": "Per Art. 2(38) of Directive (EU) 2019/944, a 'producer' is defined as a natural or legal person who generates electricity. Yes, legal persons qualify, as the definition expressly includes both natural and legal persons.",
+  "doc_source": "acer_remit_guidance_6_1",
+  "page": 28
+ },
+ {
+  "question": "Do Alpiq's H1 2026/1 fair value and decommissioning fund effects reconcile to CHF 101.4m EBITDA?",
+  "expected_answer": "No. Fair value changes (CHF 18.5m) and decommissioning and waste disposal fund development (CHF -5.9m) total CHF 12.6m of net revenue. The remaining CHF 88.8m of energy and inventory costs makes up the CHF 101.4m total non-operating EBITDA effect, so the two categories alone do not reconcile to 101.4m.",
+  "doc_source": "alpiq_interim_2026",
+  "page": 7
+ }
+]
