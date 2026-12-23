@@ -197,7 +197,7 @@ flowchart LR
 
 **Memory component.** Short-term memory is the conversation the browser sends with each request (the last 10 messages). Long-term memory is the saved preferences the browser sends with each request, written only when the user states a durable preference. Both live in the browser because the server is stateless. The limits, and the server-side upgrade, are described in Task 2 section 3.
 
-**Cross-device browser support (phone and laptop).** One responsive HTML page, styled with Tailwind, runs in any browser with no install. On desktop (1280px and wider) it shows the chat and citations side by side. On mobile (390px) it shows one column, with collapsible sources and the advisory banner. While a request runs, the page shows a notice that live ENTSO-E lookups can take up to a minute. Each answer ends with a "Sources and timing" line listing which sources were used (documents, ENTSO-E, Tavily) and the time taken, so the user can see where ENTSO-E was used. I will check it on a real phone before submission.
+**Cross-device browser support (phone and laptop).** One responsive HTML page, styled with Tailwind, runs in any browser with no install. On desktop (1280px and wider) it shows the chat and citations side by side. On mobile (390px) it shows one column, with collapsible sources and the advisory banner. While a request runs, the page shows a notice that live ENTSO-E lookups can take up to a minute. Each answer ends with a "Sources and timing" line listing which sources were used (documents, ENTSO-E, Tavily) and the time taken, so the user can see where ENTSO-E was used. I checked the deployed page on a real phone over mobile data: it renders in one column; answers only work when the app runs on the company network.
 
 ---
 
@@ -238,6 +238,10 @@ The application pairs a static, indexed public corpus (for rules, asset facts, a
 - **What must change for real trading-floor deployment:** connecting real desk data would require role-based access control (RBAC) separating trading and compliance views, encrypted VPC-hosted vector storage and self-hosted/zero-data-retention LLM endpoints, audit logging of every prompt and human sign-off for REMIT/regulatory review, and strict data-loss prevention (DLP) preventing unannounced outage details from leaking to external web search queries.
 
 ## Task 4: 🏗️ Build — End-to-End Agentic Prototype
+
+**Phone check.** The deployed page was checked on a phone over mobile data. The layout stacks into one column; answers need the company network.
+
+![The app on a phone, showing a cited answer](docs/assets/Agent%20on%20Mobile.png)
 
 **Status.** The agent runs end to end on a local machine: browser page, FastAPI, guard, agent with four tools, citation gate. **Public URL:** https://intraday-remit-agent-6oup.vercel.app (Vercel, FastAPI serving the page). The page loads on a phone and a laptop, but it cannot answer questions: the model gateway is a LiteLLM proxy reachable only from the company network, so the public page shows a message saying so. The working demo is a recorded video (Task 7), and the app runs fully when started locally on the company network.
 
